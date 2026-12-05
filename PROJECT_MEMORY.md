@@ -7,8 +7,8 @@ HR management web app for Perpetual Capital (India): GPS punch-in attendance, le
 
 | | |
 |---|---|
-| Live app | https://adinathperpetual.github.io/perpetual-hrms/ |
-| Repository | github.com/adinathperpetual/perpetual-hrms (app at the repository root). History came from the `hrms/` folder of adinathperpetual/claudea, which still holds an older copy. |
+| Live app | https://adinathperpetual.github.io/hrms/ |
+| Repository | github.com/adinathperpetual/hrms (public; app at the repository root). This is the only home of the project. |
 | Branches | `main` is the default branch and deploys the site. |
 | Database | Supabase project "Perpetual HRMS", ref `luryogipuwmcyfdxaajt`, region ap-southeast-2 (Sydney), Postgres 17 |
 | First HR user | PC001, Adinath Chavhan (role `hr`). Joining date and salary are placeholders to correct in the app. |
@@ -83,7 +83,7 @@ React 19 + Vite 6, Tailwind 3, Framer Motion, Recharts, lucide-react, HashRouter
 - **Deploy:** `.github/workflows/deploy.yml` runs on push to `main`: builds and publishes `dist/` to GitHub Pages (Pages source: GitHub Actions).
 
 ## Still to do (owner actions)
-1. Supabase → Authentication → URL Configuration: Site URL and Redirect URL = `https://adinathperpetual.github.io/perpetual-hrms/`. It is still the default `localhost:3000`, so emailed links go to localhost.
+1. Supabase → Authentication → URL Configuration: Site URL and Redirect URL = `https://adinathperpetual.github.io/hrms/`. It is still the default `localhost:3000`, so emailed links go to localhost.
 2. Supabase → Authentication → Emails → Reset Password: paste `supabase/email-templates/reset-password.html` (subject "Reset your Perpetual Capital HRMS password").
 3. Add the GitHub secrets for the payslip job. Enable Authenticated SMTP for the sending mailbox in Microsoft 365. Test with a dry run.
 4. In this repository: Settings → Pages → Source = GitHub Actions; add the secrets above.

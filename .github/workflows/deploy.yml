@@ -34,8 +34,6 @@ jobs:
         run: npm run build
         env:
           # The anon key is public by design; row-level security protects the data.
-          VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           # Private key: used only by the build script that makes each company's install
           # file (name and logo). It is not put into the app.
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

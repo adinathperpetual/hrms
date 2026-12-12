@@ -1,0 +1,54 @@
+# Builds the HRMS and publishes it to GitHub Pages on every push to main.
+name: Deploy HRMS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # Daily rebuild as a safety net. The "Update app icon" workflow also rebuilds within
+  # about 15 minutes whenever the owner changes the product name or logo.
+  schedule:
+    - cron: '43 0 * * *'   # 06:13 IST
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run test:calc
+      - name: Build
+        run: npm run build
+        env:
+          # The anon key is public by design; row-level security protects the data.
+          VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          # Private key: used only by the build script that makes each company's install
+          # file (name and logo). It is not put into the app.
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -8,6 +8,11 @@ A **new installation** runs these in the Supabase SQL Editor, one after the othe
 4. `2026-12-11_multi_company.sql` (several companies, each kept apart)
 5. `2026-12-11_packages.sql` (packages and prices)
 6. `2026-12-11_product_name.sql` (the SaaS product's own name and logo, set by the owner)
+7. `2026-12-12_attendance_rules.sql` (work modes, office network flag, Saturday rules, requests, Present / Half day / Absent decisions, managers)
+8. `2026-12-12_kyc_audit.sql` (bank, UAN and ESIC details on employees; audit log)
+9. `2026-12-12_billing.sql` (offline GST billing, free trial, read-only lock when a plan runs out)
+10. `2026-12-12_tenant_login.sql` (sign-in page finds the company from the email; neutral defaults)
+11. `2026-12-12_signoff_own_login.sql` (each company's own sign-off on documents; "own sign-in page" as a package extra)
 
 Then add the first user with role `admin` and the HRMS owner (see the setup guide).
 
@@ -16,3 +21,50 @@ applying that change, and take a backup first.
 
 Tested from an empty database in this order on 11 Dec 2026: `supabase/tests/10_tests.sql` and
 `supabase/tests/20_packages.sql` and `30_product_name.sql` all pass.
+Steps 7 to 10 tested on 12 Dec 2026 with `supabase/tests/40_attendance_rules.sql` (`npm run test:sql`),
+applied to the test copy (hrms-development), and applied to the live database on 12 Dec 2026.
+A copy of the live database from just before is in the schema `backup_20261212`.
+To undo: run tenant_login_UNDO, billing_UNDO, kyc_audit_UNDO, attendance_rules_UNDO (in that order),
+then revert commit 2f7f367 on main.
+
+Step 11 tested on 12 Dec 2026 with `supabase/tests/50_signoff_own_login.sql` (`npm run test:sql`), and its
+UNDO checked to put the three functions back exactly as they were. To undo: run signoff_own_login_UNDO.
+Step 11 applied to the live database on 12 Dec 2026, after a copy of the changed tables and all
+function definitions was saved in the schema `backup_20261212_signoff`. Perpetual Capital has the own
+sign-in page switched on for itself. To undo: run signoff_own_login_UNDO, then revert the app commits
+d36e780 and db0ade1 on main.
+
+### 12 Dec 2026: no default sign-off words; Perpetual's boxes filled
+- `2026-12-12_fill_perpetual_signoff.sql` put Perpetual's old sign-off wording into its own Settings boxes, because the app no longer prints default words.
+- Live backup before the change: schema `backup_20261212_signoff2` (settings table).
+- Undo: run `2026-12-12_fill_perpetual_signoff_UNDO.sql`, then revert commit c8c8ca8 on main.
+
+### 12 Dec 2026: alerts, request log, company install icon
+- `2026-12-12_alerts_request_log.sql` adds in-app alerts for requests (raised, approved, rejected),
+  missed punch-in alerts (1 hour after office start on working days) and missed punch-out alerts
+  (1 hour after office end), the Request log for HR and admin, and tells the app which company is the
+  default (so Perpetual's Settings hide Billing). The alert checks run every 30 minutes from the
+  "Missed punch alerts (HRMS)" workflow.
+- Tested with `supabase/tests/60_alerts_request_log.sql` (`npm run test:sql`) and on the test copy.
+- Live backup before the change: schema `backup_20261212_alerts` (every table, plus all function and
+  trigger definitions). A full export of the live database is also saved outside the database.
+- Applied to the live database on 12 Dec 2026.
+- Undo: run `2026-12-12_alerts_request_log_UNDO.sql`, then revert the merge commit of branch
+  alerts-log-install on main.
+
+### 12 Dec 2026: phone and desktop alerts (web push)
+- `2026-12-12_web_push.sql` lets staff turn on alerts per device (bell → "Alerts on this device", or the
+  banner on Home). Every alert under the bell is then also sent to those devices by the Edge Function
+  `send-push` (code in `supabase/functions/send-push`, deployed with "verify JWT" off because it checks
+  its own password).
+- One-time setup on each database, after the change is applied (nothing secret is typed or shown):
+  1. Deploy `send-push` to the project.
+  2. Run: `select public.push_setup('https://<project>.supabase.co/functions/v1/send-push', 'https://symbiux.github.io/hrms/');`
+     This makes the sender's password inside Vault.
+  3. Run once: `select net.http_post(url := '<same address>', body := '{"setup":true}'::jsonb, headers := '{"Content-Type":"application/json"}'::jsonb);`
+     The sender makes the signing keys and locks them in Vault. Never replace those keys: every device
+     that turned alerts on would stop getting them until it turns them on again.
+- Tested with `supabase/tests/70_web_push.sql` and on the test copy (hrms-development), where the sender
+  signed and sent an alert to Google's push service for a test device, and removed the device when
+  Google answered that it doesn't exist.
+- Undo: run `2026-12-12_web_push_UNDO.sql`, delete the `send-push` function, then revert the app commits.

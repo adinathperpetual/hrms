@@ -1,0 +1,53 @@
+# Every 15 minutes: if the HRMS owner changed the product name or logo (owner screen →
+# Product name), or a company changed its own name or logo or a new company was added,
+# rebuild and publish the app, so the icon and name of the INSTALLED app follow it.
+# Does nothing when nothing changed.
+name: Update app icon
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write     # to start "Deploy HRMS"
+  pages: read        # to read the site's address
+
+concurrency:
+  group: brand-watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Find the site's address
+        id: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url=$(gh api "repos/${{ github.repository }}/pages" --jq .html_url 2>/dev/null || true)
+          [ -n "$url" ] || url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Has the product name or logo changed?
+        id: brand
+        run: node scripts/brand-changed.mjs "${{ steps.site.outputs.url }}"
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          # Private key: lets the check see each company's name and logo too.
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      - name: Publish again with the new name and icon
+        if: steps.brand.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Don't start a second publish while one is already running or waiting.
+          busy=$(gh run list --repo "${{ github.repository }}" --workflow deploy.yml --json status --jq '[.[] | select(.status != "completed")] | length')
+          if [ "$busy" = "0" ]; then gh workflow run deploy.yml --repo "${{ github.repository }}" --ref "${{ github.event.repository.default_branch }}"; else echo "A publish is already running; it will pick up the new name and icon."; fi

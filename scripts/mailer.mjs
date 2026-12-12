@@ -41,7 +41,7 @@ async function companyInfo(companyId) {
   if (companyId) docs = docs.eq('company_id', companyId);
   const { data: companyDocs } = await docs;
   const info = {
-    company, settings, app: settings?.app_name || 'Perpetual Capital HRMS', letterhead: lh?.template || null,
+    company, settings, app: settings?.app_name || 'HRMS', letterhead: lh?.template || null,
     allowedDocs: new Map((companyDocs || []).map((d) => [d.file_path, d.file_name])),
   };
   companies.set(companyId, info);

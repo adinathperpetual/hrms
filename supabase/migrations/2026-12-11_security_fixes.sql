@@ -1,4 +1,4 @@
--- HRMS security fixes, Step 1 (safe fixes). Applied to the live Perpetual HRMS database on 11 Dec 2026.
+-- HRMS security fixes, Step 1 (safe fixes). Applied to the live database on 11 Dec 2026.
 -- For a new installation, run this right after supabase/schema.sql (see supabase/migrations/README.md).
 -- The leaked-password check is a Supabase setting (Authentication > password security), not SQL.
 

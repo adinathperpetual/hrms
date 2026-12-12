@@ -9,6 +9,7 @@ import { useAsync } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
 import { PageHeader, MonthSwitcher, ErrorNote, Skeleton, Select, Field } from '../../components/ui.jsx';
 import { Legend, DayDetail } from '../../components/AttendanceCalendar.jsx';
+import { DecisionButtons } from '../../components/LateCard.jsx';
 import Modal from '../../components/Modal.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { todayIST, monthOf, monthStart, monthEnd, eachDay, dow, DAY_SHORT, fmtDate, dayName, monthLabel } from '../../lib/dates.js';
@@ -23,9 +24,9 @@ function Correct({ cell, onClose, onSaved }) {
   const [reason, setReason] = useState(cell?.day.corrected ? cell.day.reason || '' : '');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const decideLate = async (ok) => {
+  const decideLate = async (status) => {
     setBusy(true);
-    try { await api.decideLate(cell.day.row.id, ok); toast.success(ok ? 'Marked present' : 'Marked absent', { detail: `${cell.emp.full_name} · ${fmtDate(cell.day.date)}` }); onSaved(); onClose(); }
+    try { await api.decideDay(cell.day.row.id, status); toast.success(`Marked ${STATUS[status].label}`, { detail: `${cell.emp.full_name} · ${fmtDate(cell.day.date)}` }); onSaved(); onClose(); }
     catch (e) { setErr(friendlyError(e)); } finally { setBusy(false); }
   };
   const save = async (clear) => {
@@ -44,13 +45,10 @@ function Correct({ cell, onClose, onSaved }) {
       {cell && (
         <div className="space-y-5 pb-2">
           <DayDetail day={cell.day} offices={offices} />
-          {cell.day.row?.late_status === 'pending' && (
+          {cell.day.row && !cell.day.corrected && (cell.day.row.late_status === 'pending' || cell.day.row.mode_status === 'pending' || cell.day.flagged) && (
             <div className="rounded-2xl bg-[#C2410C]/[0.07] p-4">
-              <p className="font-medium">Late arrival waiting for your decision</p>
-              <div className="grid grid-cols-2 gap-2 mt-3">
-                <button className="btn bg-present text-white hover:bg-present/90" disabled={busy} onClick={() => decideLate(true)}>Present</button>
-                <button className="btn-danger" disabled={busy} onClick={() => decideLate(false)}>Absent</button>
-              </div>
+              <p className="font-medium">Waiting for your decision{cell.day.offDayWork ? ' (worked on a day off)' : cell.day.ipFlag ? ' (punched outside the office network)' : ''}</p>
+              <DecisionButtons busy={busy} onDecide={decideLate} className="mt-3" />
             </div>
           )}
           <div className="rounded-2xl border border-line/70 p-4 space-y-4">
@@ -90,7 +88,7 @@ export default function TeamAttendance() {
     });
   }, [emps.data, att.data, leaves.data, ym, holidays, settings, today]);
   const dates = eachDay(monthStart(ym), monthEnd(ym));
-  const flagged = rows?.reduce((a, r) => a + r.summary.missed_punch, 0) || 0;
+  const flagged = rows?.reduce((a, r) => a + r.summary.incomplete, 0) || 0;
 
   const download = async () => {
     await saveWorkbook((await import('../../lib/report.js')).attendanceWorkbook({ ym, offices, settings, people: rows }), `Attendance-all-${ym}.xlsx`);
@@ -104,7 +102,7 @@ export default function TeamAttendance() {
 
   return (
     <div>
-      <PageHeader title="Team attendance" subtitle={`Tap any cell to see punches or correct the day.${flagged ? ` ${flagged} missed punch-out${flagged > 1 ? 's' : ''} to review (red outline).` : ''}`}
+      <PageHeader title="Team attendance" subtitle={`Tap any cell to see punches or correct the day.${flagged ? ` ${flagged} incomplete day${flagged > 1 ? "s" : ""} (no punch-out) to review (red outline).` : ''}`}
         actions={<><MonthSwitcher value={ym} onChange={setYm} max={monthOf(today)} /><button className="btn-outline" onClick={() => setImp(true)}><FileSpreadsheet className="w-4 h-4" />Import</button><button className="btn-outline" onClick={download} disabled={!rows}><Download className="w-4 h-4" />Excel</button><button className="btn-outline" onClick={downloadPdf} disabled={!rows}><Download className="w-4 h-4" />PDF</button></>} />
       <ErrorNote error={emps.error || att.error || leaves.error} onRetry={att.reload} />
       <section className="card overflow-hidden">
@@ -167,7 +165,7 @@ export default function TeamAttendance() {
 function PersonModal({ r, ym, onClose }) {
   const s = r.summary;
   const parts = [['Present', s.present, '#1F9D6B'], ['Half day', s.half_day, '#E0A526'], ['Paid leave', s.paid_leave, '#6D5EF0'], ['Unpaid leave', s.unpaid_leave, '#B4532A'], ['Absent', s.absent, '#E1574C'], ['Holiday', s.holiday, '#4FB3D9'], ['Week off', s.week_off, '#8B93A1']].filter(([, v]) => v > 0);
-  const notable = r.days.filter((d) => ['absent', 'half_day', 'paid_leave', 'half_paid_leave', 'unpaid_leave', 'half_unpaid_leave', 'missed_punch', 'late_pending'].includes(d.status) || d.late || d.workedOnLeave);
+  const notable = r.days.filter((d) => ['absent', 'half_day', 'paid_leave', 'half_paid_leave', 'unpaid_leave', 'half_unpaid_leave', 'incomplete', 'late_pending'].includes(d.status) || d.late || d.workedOnLeave);
   return (
     <Modal open onClose={onClose} wide title={r.employee.full_name} subtitle={`${r.employee.emp_code} · ${monthLabel(ym)}`}>
       <div className="grid sm:grid-cols-[220px_1fr] gap-5 items-center pb-2">

@@ -60,9 +60,10 @@ export default function Today() {
   const off = holiday || isWeekOff(today, settings);
   const empName = (id) => emps.data?.find((e) => e.id === id);
 
-  const decideLate = async (a, ok) => {
-    try { if (a.late_status === 'pending') await api.decideLate(a.id, ok); if (a.mode_status === 'pending') await api.decideMode(a.id, ok); toast.success(ok ? 'Marked present' : 'Marked absent', { detail: `${empName(a.employee_id)?.full_name} · late on ${fmtDate(a.work_date)}` }); att.reload(); }
-    catch (e) { toast.error('Couldn’t update the late arrival', { detail: friendlyError(e) }); }
+  // One decision for the day: 'present' | 'half_day' | 'absent'.
+  const decideLate = async (a, status) => {
+    try { await api.decideDay(a.id, status); toast.success(`Marked ${{ present: 'Present', half_day: 'Half day', absent: 'Absent' }[status]}`, { detail: `${empName(a.employee_id)?.full_name} · ${fmtDate(a.work_date)}` }); att.reload(); }
+    catch (e) { toast.error('Couldn’t update the day', { detail: friendlyError(e) }); }
   };
   const lateCount = (a) => att.data.filter((x) => x.employee_id === a.employee_id && Number(x.late_minutes) > 0 && x.work_date.slice(0, 7) === a.work_date.slice(0, 7)).length;
 

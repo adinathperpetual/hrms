@@ -47,7 +47,7 @@ export default function Profile() {
   const rows = [
     ['Employee ID', me.emp_code], ['Work email', me.email], ['Mobile', me.mobile || '—'], ['Date of birth', fmtDate(me.dob)],
     ['Joining date', fmtDate(me.joining_date)], ['Department', me.department || '—'], ['Designation', me.designation || '—'],
-    ['PAN', me.pan || '—'], ['Aadhaar', maskAadhaar(me.aadhaar)], ['Address', me.address || '—'], ['Monthly salary', inr(me.monthly_salary)],
+    ['PAN', me.pan || '—'], ['Aadhaar', maskAadhaar(me.aadhaar)], ['Bank account', me.bank_account ? `•••• ${String(me.bank_account).slice(-4)}` : '—'], ['IFSC', me.ifsc || '—'], ['UAN (PF)', me.uan || '—'], ['ESIC number', me.esic_no || '—'], ['Address', me.address || '—'], ['Monthly salary', inr(me.monthly_salary)],
   ];
 
   return (
@@ -81,7 +81,7 @@ export default function Profile() {
               { value: 'light', label: <><Sun className="w-4 h-4" />Light</> },
               { value: 'dark', label: <><Moon className="w-4 h-4" />Dark</> },
             ]} />
-            <p className="hint">Auto follows your phone or computer setting.</p>
+            <p className="hint">Dark is the default. Auto follows your phone or computer setting.</p>
           </section>
           <section className="card p-2">
             <Link to="/payslips" className="flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-surface-2"><Wallet className="w-5 h-5 text-muted" />Payslips</Link>

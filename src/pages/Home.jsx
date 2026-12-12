@@ -5,6 +5,7 @@ import { BarChart, Bar, XAxis, ResponsiveContainer, Tooltip, AreaChart, Area, Ce
 import { Bell, LogIn, LogOut, CheckCircle2, CalendarHeart, Cake, ArrowUpRight, Plane, Navigation } from 'lucide-react';
 import PunchDial from '../components/PunchDial.jsx';
 import Modal from '../components/Modal.jsx';
+import { PushBanner } from '../components/PushAlerts.jsx';
 import { Field } from '../components/ui.jsx';
 import { useApp } from '../components/AppContext.jsx';
 import { useAsync, useGeolocation, getFreshPosition, vibrate } from '../components/hooks.js';
@@ -15,7 +16,7 @@ import { todayIST, monthOf, addMonths, monthStart, monthEnd, monthShort, fmtTime
 import { monthDays, attendancePercent, summarize, officeHours, isShortSaturday } from '../lib/attendance.js';
 import { lateCheck } from '../lib/late.js';
 import { hasFeature } from '../lib/features.js';
-import { nearestOffice, fmtDistance } from '../lib/geo.js';
+import { nearestOffice, fmtDistance, gpsReadingProblem } from '../lib/geo.js';
 
 function greeting() {
   const h = Number(new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', hour12: false }).format(new Date()));
@@ -68,16 +69,20 @@ function PunchHero({ me, settings, offices, today, row, attendance, onPunched })
     setBusy(true); setErr('');
     try {
       let pos = { lat: null, lng: null, accuracy: 0 };
-      if (!opts.modeId || state === 'out') {
-        try { pos = await getFreshPosition(geo); } catch (e) { if (!IS_DEMO && !opts.modeId && !row?.work_mode_id) throw e; }
-      }
+      const officePunch = !opts.modeId && !(state === 'out' && row?.work_mode_id);
+      // Location is always recorded (for WFH and client visits it is only kept for the record).
+      try { pos = await getFreshPosition(geo); } catch (e) { if (!IS_DEMO && officePunch) throw e; }
+      // Office punches only: a reading with no accuracy usually comes from a location-faking app.
+      const gpsProblem = officePunch && !IS_DEMO ? gpsReadingProblem(pos) : null;
+      if (gpsProblem) throw new Error(gpsProblem);
       const r = await api.punch({ ...pos, ...opts });
       setPulse((p) => p + 1);
       vibrate([25, 50, 25]);
       setSheet(false); setNote(''); setLateReason('');
       const where = r.simulated ? `Demo: location simulated at ${r.office}` : r.distance_m != null ? `${r.office} · ${fmtDistance(r.distance_m)} away` : r.office || '';
       const extra = r.action === 'in' && (r.late_status === 'pending' || r.mode_status === 'pending') ? ' · sent to HR for approval' : r.action === 'in' && r.late_minutes > 0 ? ' · late mark recorded' : '';
-      toast.success(`Punched ${r.action} at ${fmtTime(r.time)}`, { detail: where + extra });
+      const ipNote = r.ip_mismatch ? ' · not on the office network, so HR will check this day' : '';
+      toast.success(`Punched ${r.action} at ${fmtTime(r.time)}`, { detail: where + extra + ipNote });
       onPunched();
     } catch (e) {
       vibrate(120);
@@ -89,6 +94,7 @@ function PunchHero({ me, settings, offices, today, row, attendance, onPunched })
   const submitSheet = (e) => {
     e.preventDefault();
     if (needReason && lateReason.trim().length < 3) { setErr('Write a short reason for coming late, e.g. “Train delayed at Dadar”.'); return; }
+    if (choice !== 'office' && note.trim().length < 3) { setErr('Add a short note, e.g. who you are visiting or what you are working on.'); return; }
     punch({ modeId: choice === 'office' ? null : choice, note: note.trim(), lateReason: lateReason.trim() });
   };
 
@@ -134,9 +140,9 @@ function PunchHero({ me, settings, offices, today, row, attendance, onPunched })
         footer={<><button type="button" className="btn-ghost" onClick={() => setSheet(false)}>Cancel</button><button form="punch-form" className="btn-primary min-w-[150px]" disabled={busy}><LogIn className="w-4 h-4" />{busy ? 'Punching in…' : 'Punch in'}</button></>}>
         <form id="punch-form" onSubmit={submitSheet} className="space-y-3 pb-2">
           {offices.filter((o) => o.active !== false).length > 0 && option('office', near ? near.office.name : 'Office', near ? (near.inside ? `You’re here · ${fmtDistance(near.distance)} away` : `${fmtDistance(near.distance)} away — move within ${near.office.radius_m} m to punch in here`) : 'Your location is checked when you punch in', near ? near.inside : undefined)}
-          {activeModes.map((m) => option(m.id, m.name, m.needs_approval ? 'HR approves this day' : 'No location check'))}
+          {activeModes.map((m) => option(m.id, m.name, 'No office location check · HR or your manager approves this day'))}
           {choice !== 'office' && (
-            <Field label="Details" htmlFor="punch-note" hint="e.g. the company you’re visiting">
+            <Field label="Note (required)" htmlFor="punch-note" hint="e.g. the company you’re visiting or what you’re working on">
               <input id="punch-note" className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Visiting ABC Pvt Ltd, Baner" />
             </Field>
           )}
@@ -204,9 +210,11 @@ export default function Home() {
         <p className="text-muted mt-1 text-[15px]">{me.designation}{me.department ? ` · ${me.department}` : ''}</p>
       </div>
       <ErrorNote error={att.error || leaves.error} onRetry={() => { att.reload(); leaves.reload(); }} />
+      {/* One-time invitation to get alerts on this phone or computer. */}
+      <PushBanner />
       {unread.length > 0 && (
         <section className="card p-4 sm:p-5 mb-4 border-cobalt/30" aria-live="polite">
-          <div className="flex items-center justify-between gap-3 mb-2"><h2 className="section-title flex items-center gap-2"><Bell className="w-[18px] h-[18px] text-cobalt" />Updates from HR</h2>
+          <div className="flex items-center justify-between gap-3 mb-2"><h2 className="section-title flex items-center gap-2"><Bell className="w-[18px] h-[18px] text-cobalt" />New alerts</h2>
             <button className="btn-ghost !min-h-[36px] text-sm" onClick={async () => { await api.markNotificationsRead(unread.map((n) => n.id)); notes.reload(); }}>Mark as read</button></div>
           <ul className="space-y-2">{unread.slice(0, 4).map((n) => <li key={n.id} className="rounded-xl bg-surface-2 px-3.5 py-2.5"><div className="font-medium">{n.title}</div>{n.body && <div className="text-[14px] text-muted">{n.body}</div>}</li>)}</ul>
         </section>

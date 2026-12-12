@@ -41,7 +41,7 @@ export function buildPayslip({ employee, ym, attendance, leaves, holidays, setti
   return {
     version: 2, // 2 = adds the travel expense line
     month: ym,
-    company: { name: settings.company_name || 'Perpetual Capital', address: settings.company_address || '' },
+    company: { name: settings.company_name || '', address: settings.company_address || '' },
     employee: {
       id: employee.id, emp_code: employee.emp_code, full_name: employee.full_name, email: employee.email,
       designation: employee.designation || '', department: employee.department || '',

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Download, CalendarX2, ClockAlert } from 'lucide-react';
 import { companyHead } from '../lib/pdfCommon.js';
-import RegulariseForm from '../components/RegulariseForm.jsx';
+import AttendanceRequestForm, { REQUEST_TYPES } from '../components/AttendanceRequestForm.jsx';
 import { LeaveStatus } from '../components/ui.jsx';
 import { useApp } from '../components/AppContext.jsx';
 import { useAsync } from '../components/hooks.js';
@@ -23,6 +23,9 @@ export default function MyAttendance() {
   const [ym, setYm] = useState(monthOf(today));
   const [pick, setPick] = useState(null);
   const [reg, setReg] = useState(null);
+  // Attendance requests (missed punch-out, late arrival, WFH, …), decided as Present / Half day / Absent.
+  const reqs = useAsync(() => api.listAttendanceChanges({ employeeId: me.id }), [me.id]);
+  const waiting = (d) => (reqs.data || []).some((x) => x.work_date === d && x.status === 'pending');
   const regs = useAsync(() => api.listRegularisations({ employeeId: me.id }), [me.id]);
   const att = useAsync(() => api.listAttendance({ from: monthStart(ym), to: monthEnd(ym), employeeId: me.id }), [ym, me.id]);
   const leaves = useAsync(() => api.listLeaves({ employeeId: me.id }), [me.id]);
@@ -41,7 +44,7 @@ export default function MyAttendance() {
   return (
     <div>
       <PageHeader title="My attendance" subtitle="Tap a day to see punch times and distance from the office."
-        actions={<><MonthSwitcher value={ym} onChange={setYm} max={monthOf(today)} min={minMonth < monthOf(today) ? minMonth : undefined} /><button className="btn-outline" onClick={() => setReg({ date: todayIST() })}><ClockAlert className="w-4 h-4" />Regularise</button><button className="btn-outline" onClick={download} disabled={!days}><Download className="w-4 h-4" />PDF</button></>} />
+        actions={<><MonthSwitcher value={ym} onChange={setYm} max={monthOf(today)} min={minMonth < monthOf(today) ? minMonth : undefined} /><button className="btn-outline" onClick={() => setReg({})}><ClockAlert className="w-4 h-4" />Request</button><button className="btn-outline" onClick={download} disabled={!days}><Download className="w-4 h-4" />PDF</button></>} />
       <ErrorNote error={att.error || leaves.error} onRetry={att.reload} />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <section className="card p-4 sm:p-6">
@@ -90,12 +93,26 @@ export default function MyAttendance() {
           </ul>
         </section>
       )}
-      {reg && <RegulariseForm open={!!reg} date={reg.date} onClose={() => setReg(null)} onDone={regs.reload} />}
+      {reqs.data?.length > 0 && (
+        <section className="card mt-5">
+          <h2 className="section-title px-5 pt-5 pb-2">My attendance requests</h2>
+          <ul className="divide-y divide-line/60">
+            {reqs.data.slice(0, 8).map((r) => (
+              <li key={r.id} className="flex items-center gap-3 px-5 py-3 min-h-[56px]">
+                <div className="flex-1 min-w-0"><div className="font-medium num">{fmtDate(r.work_date)} · {REQUEST_TYPES[r.request_type]}</div><div className="text-[13px] text-muted truncate">{r.reason}{r.hr_note ? ` · ${r.hr_note}` : ''}</div></div>
+                {r.status === 'decided' ? <StatusPill status={r.decided_status} /> : <LeaveStatus status={r.status} />}
+                {r.status === 'pending' && <button className="btn-ghost !min-h-[36px] text-sm" onClick={async () => { await api.cancelAttendanceChange(r.id); reqs.reload(); }}>Cancel</button>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {reg && <AttendanceRequestForm open={!!reg} date={reg.date} row={reg.row} type={reg.type} onClose={() => setReg(null)} onDone={() => { reqs.reload(); att.reload(); }} />}
       <Modal open={!!pick} onClose={() => setPick(null)} title={pick ? fmtDate(pick.date) : ''} subtitle={pick ? dayName(pick.date) : ''}>
         <div className="pb-4 space-y-4"><DayDetail day={pick} offices={offices} />
-          {pick && pick.date <= today && ['absent', 'missed_punch', 'half_day', 'pending_today'].includes(pick.status) && (
-            <button className="btn-outline w-full" onClick={() => { setReg({ date: pick.date }); setPick(null); }}><ClockAlert className="w-4 h-4" />Request regularisation for this day</button>
-          )}
+          {pick && pick.date <= today && ['absent', 'incomplete', 'half_day', 'pending_today', 'late_pending'].includes(pick.status) && (waiting(pick.date)
+            ? <p className="text-[14px] text-muted">Your request for this day is waiting for approval.</p>
+            : <button className="btn-outline w-full" onClick={() => { setReg({ date: pick.date, row: pick.row, type: pick.status === 'incomplete' ? 'missed_punch' : pick.row?.late_minutes > 0 ? 'late_arrival' : 'work_from_office' }); setPick(null); }}><ClockAlert className="w-4 h-4" />{pick.status === 'incomplete' ? 'Request regularization (add punch-out)' : 'Send a request for this day'}</button>)}
         </div>
       </Modal>
     </div>

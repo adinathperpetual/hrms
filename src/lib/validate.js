@@ -7,13 +7,49 @@ export const maskAadhaar = (s) => { const d = String(s || '').replace(/\D/g, '')
 /** Returns { field: message } for anything wrong with an employee record. */
 export function validateEmployee(e) {
   const err = {};
-  if (!e.emp_code?.trim()) err.emp_code = 'Enter an employee ID, e.g. PC014.';
+  if (!e.emp_code?.trim()) err.emp_code = 'Enter an employee ID, e.g. E014.';
   if (!e.full_name?.trim()) err.full_name = 'Enter the full name.';
   if (!isEmail(e.email)) err.email = 'Enter a valid work email — this is what they sign in with.';
   if (e.mobile && !isMobile(e.mobile)) err.mobile = 'Mobile must be 10 digits, without +91.';
   if (e.aadhaar && !isAadhaar(e.aadhaar)) err.aadhaar = 'Aadhaar must be exactly 12 digits.';
   if (e.pan && !isPAN(e.pan)) err.pan = 'PAN must look like ABCDE1234F (5 letters, 4 digits, 1 letter).';
+  if (e.bank_account && !/^\d{9,18}$/.test(String(e.bank_account).replace(/\s/g, ''))) err.bank_account = 'Bank account number must be 9 to 18 digits.';
+  if (e.ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(String(e.ifsc).toUpperCase())) err.ifsc = 'IFSC must look like HDFC0001234 (11 characters).';
+  if (e.uan && !/^\d{12}$/.test(e.uan)) err.uan = 'UAN must be 12 digits.';
+  if (e.esic_no && !/^(\d{10}|\d{17})$/.test(e.esic_no)) err.esic_no = 'ESIC number must be 10 or 17 digits.';
   if (!e.joining_date) err.joining_date = 'Enter the joining date.';
   if (e.monthly_salary === '' || e.monthly_salary == null || Number(e.monthly_salary) < 0) err.monthly_salary = 'Enter the monthly salary in rupees.';
   return err;
+}
+
+/**
+ * An office internet address or range, as the database stores it (IPv4 only here):
+ * "203.0.113.7" or "203.0.113.0/24". Returns true when it is written correctly.
+ */
+export function isIpRange(s) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(String(s || '').trim());
+  if (!m) return false;
+  const parts = m.slice(1, 5).map(Number);
+  if (parts.some((n) => n > 255)) return false;
+  if (m[5] === undefined) return true;
+  const bits = Number(m[5]);
+  if (bits > 32) return false;
+  // The database refuses ranges with bits set after the mask (e.g. 10.0.0.5/24), so we do too.
+  const ip = ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
+  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+  return ((ip & ~mask) >>> 0) === 0;
+}
+
+/** Same check as ip_in_office() in SQL: is an IPv4 address inside any of the ranges? Empty list = yes. */
+export function ipInRanges(ip, ranges = []) {
+  if (!ranges.length) return true;
+  const toInt = (a) => a.split('.').reduce((n, x) => ((n << 8) | Number(x)) >>> 0, 0);
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(String(ip || ''))) return false;
+  const v = toInt(ip);
+  return ranges.some((r) => {
+    const [base, b] = String(r).split('/');
+    const bits = b === undefined ? 32 : Number(b);
+    const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+    return ((v & mask) >>> 0) === ((toInt(base) & mask) >>> 0);
+  });
 }

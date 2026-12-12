@@ -1,5 +1,5 @@
 // One way to send email for the payslip job and the mailer.
-//   RESEND_API_KEY set → Resend (https://resend.com), sender MAIL_FROM (e.g. hr@mail.perpetualinv.com)
+//   RESEND_API_KEY set → Resend (https://resend.com), sender MAIL_FROM (e.g. hr@mail.yourcompany.com)
 //   otherwise          → Microsoft 365 SMTP with SMTP_USER / SMTP_PASS
 // send({ fromName, to, toName, replyTo, subject, text, html, attachments, idempotencyKey }) → message id
 // Attachments use nodemailer's shape: { filename, content (Buffer) | path (data: URL), contentType, cid }.

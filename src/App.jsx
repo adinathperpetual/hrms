@@ -17,7 +17,8 @@ import Profile from './pages/Profile.jsx';
 import Policies from './pages/Policies.jsx';
 import { DEFAULT_SETTINGS } from './lib/attendance.js';
 import { useTheme } from './components/hooks.js';
-import { BrandProvider, useBrand } from './components/Brand.jsx';
+import { BrandProvider, useBrand, setInstallCompany } from './components/Brand.jsx';
+import { refreshPush, forgetPushOnSignOut } from './lib/push.js';
 import { isHrRole } from './lib/roles.js';
 import { ALL_ON, pageAllowed } from './lib/features.js';
 
@@ -29,6 +30,7 @@ const Payroll = lazy(() => import('./pages/admin/Payroll.jsx'));
 const SettingsPage = lazy(() => import('./pages/admin/Settings.jsx'));
 const Documents = lazy(() => import('./pages/admin/Documents.jsx'));
 const Companies = lazy(() => import('./pages/owner/Companies.jsx'));
+const TeamApprovals = lazy(() => import('./pages/TeamApprovals.jsx'));
 
 function PageSkeleton() {
   return (
@@ -84,9 +86,14 @@ function Shell({ initialRecovery, initialAuthError }) {
       // name; everyone else sees their own company's. Remembered for the next refresh.
       if (!me && access?.is_platform_admin) {
         rememberCompany(null);
+        setInstallCompany(null);
         api.platformBranding().then((b) => b && setBrand(b, { fromAccount: true })).catch(() => {});
       } else {
         if (access?.company?.code) rememberCompany(access.company.code);
+        // Installing the app from here gives it this company's name and logo.
+        setInstallCompany(access?.company?.id || null);
+        // If this device already has phone/desktop alerts on, send them to whoever just signed in.
+        if (me) refreshPush();
         setBrand({ ...DEFAULT_SETTINGS, ...settings, company_name: settings?.company_name || access?.company?.name }, { fromAccount: true });
       }
       // The company letterhead can be large, so it loads after the app is already on screen.
@@ -109,7 +116,8 @@ function Shell({ initialRecovery, initialAuthError }) {
   useEffect(() => { refreshPending(); }, [refreshPending]);
 
   // After signing out, the sign-in page shows this device's company again (or the product name).
-  const signOut = async () => { await api.signOut(); window.history.replaceState(null, '', window.location.pathname + '#/'); setBase(null); setSession(null); reloadBrand(); toast.info('Signed out'); };
+  // This device also stops getting the person's phone/desktop alerts.
+  const signOut = async () => { await forgetPushOnSignOut(); await api.signOut(); window.history.replaceState(null, '', window.location.pathname + '#/'); setBase(null); setSession(null); reloadBrand(); setInstallCompany(null); toast.info('Signed out'); };
 
   const exitReset = async () => {
     await api.signOut().catch(() => {});
@@ -139,6 +147,7 @@ function Shell({ initialRecovery, initialAuthError }) {
             <Route path="leave" element={on('/leave', <Leave />)} />
             <Route path="payslips" element={on('/payslips', <Payslips />)} />
             <Route path="profile" element={<Profile />} />
+            <Route path="team" element={base.me.role === 'manager' ? <Suspense fallback={<PageSkeleton />}><TeamApprovals /></Suspense> : <Navigate to="/" replace />} />
             <Route path="policies" element={on('/policies', <Policies />)} />
             <Route path="hr" element={hr(<Today />)} />
             <Route path="hr/employees" element={hr(<Employees />)} />

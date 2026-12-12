@@ -2,13 +2,15 @@
 // Uses the same src/lib modules as the app and the monthly payslip job.
 import assert from 'node:assert/strict';
 import { buildPayslip, computePay } from '../src/lib/payroll.js';
-import { monthDays, summarize, DEFAULT_SETTINGS } from '../src/lib/attendance.js';
+import { monthDays, summarize, DEFAULT_SETTINGS, dayThresholds, statusForHours, dayWeight, isWeekOff, saturdayKind } from '../src/lib/attendance.js';
 import { leaveSummary, leaveLedger, validateLeaveRequest, workingDays, accrualStartMonth } from '../src/lib/leave.js';
 import { amountInWords, numberToWordsIndian } from '../src/lib/money.js';
 import { eachDay, dow } from '../src/lib/dates.js';
-import { nearestOffice } from '../src/lib/geo.js';
+import { nearestOffice, gpsReadingProblem, travel, isImpossibleTravel } from '../src/lib/geo.js';
 import { lateCheck } from '../src/lib/late.js';
-import { isPAN, isAadhaar, isMobile, maskAadhaar } from '../src/lib/validate.js';
+import { isPAN, isAadhaar, isMobile, maskAadhaar, isIpRange, ipInRanges } from '../src/lib/validate.js';
+import { signOffText } from '../src/lib/signOff.js';
+import { companyHead } from '../src/lib/pdfCommon.js';
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('  ✓ ' + name); };
@@ -22,7 +24,7 @@ function fixture(empId, ym, special = {}) {
   for (const d of days) {
     const s = special[d];
     if (s === 'absent' || s === 'leave') continue;
-    if (s === 'half') rows.push({ employee_id: empId, work_date: d, in_time: ts(d, '10:00'), out_time: ts(d, '13:00') });
+    if (s === 'half') rows.push({ employee_id: empId, work_date: d, in_time: ts(d, '10:00'), out_time: ts(d, '15:00') });   // 5 h = half day
     else if (s === 'nopunchout') rows.push({ employee_id: empId, work_date: d, in_time: ts(d, '10:00'), out_time: null });
     else rows.push({ employee_id: empId, work_date: d, in_time: ts(d, '10:00'), out_time: ts(d, '19:00') });
   }
@@ -31,23 +33,35 @@ function fixture(empId, ym, special = {}) {
 
 console.log('\nPay — worked examples (November 2026: 30 days, Sundays off)');
 
-ok('Example 1: ₹60,000, 2 absent + 1 half day + 1 unpaid leave + 1 missed punch-out', () => {
-  const emp = { id: 'e1', emp_code: 'PC002', full_name: 'Arjun Mehta', joining_date: '2025-01-01', monthly_salary: 60000, aadhaar: '123412349876' };
+ok('Example 1: ₹60,000, 2 absent + 1 half day + 1 unpaid leave + 1 missed punch-out (incomplete, unpaid)', () => {
+  const emp = { id: 'e1', emp_code: 'E002', full_name: 'Arjun Mehta', joining_date: '2025-01-01', monthly_salary: 60000, aadhaar: '123412349876' };
   const attendance = fixture('e1', '2026-11', { '2026-11-03': 'absent', '2026-11-04': 'absent', '2026-11-10': 'half', '2026-11-17': 'leave', '2026-11-20': 'nopunchout' });
   const leaves = [{ employee_id: 'e1', from_date: '2026-11-17', to_date: '2026-11-17', paid: false, half_day: false, status: 'approved', days: 1 }];
   const slip = buildPayslip({ employee: emp, ym: '2026-11', attendance, leaves, holidays: [], settings, adjustment: { bonus: 5000, incentive: 2000, other_deduction: 1500 }, today: '2026-12-05' });
-  // LOP = 1 + 1 + 0.5 + 1 = 3.5 → paid days 26.5 → 60,000 × 26.5 ÷ 30 = 53,000
-  assert.equal(slip.lop_days, 3.5);
-  assert.equal(slip.paid_days, 26.5);
-  assert.equal(slip.summary.missed_punch, 1);           // counted as present, flagged
-  assert.equal(slip.earnings[0].amount - slip.deductions[0].amount, 53000);
-  assert.equal(slip.net_pay, 53000 + 5000 + 2000 - 1500); // 58,500
+  // LOP = 1 + 1 + 0.5 + 1 + 1 (incomplete) = 4.5 → paid days 25.5 → 60,000 × 25.5 ÷ 30 = 51,000
+  assert.equal(slip.lop_days, 4.5);
+  assert.equal(slip.paid_days, 25.5);
+  assert.equal(slip.summary.incomplete, 1);             // missed punch-out: not paid until regularised
+  assert.equal(slip.earnings[0].amount - slip.deductions[0].amount, 51000);
+  assert.equal(slip.net_pay, 51000 + 5000 + 2000 - 1500); // 56,500
   assert.equal(slip.employee.aadhaar_last4, '9876');
-  assert.equal(amountInWords(slip.net_pay), 'Rupees Fifty Eight Thousand Five Hundred Only');
+  assert.equal(amountInWords(slip.net_pay), 'Rupees Fifty Six Thousand Five Hundred Only');
+});
+
+ok('Example 1c: once HR approves the punch-out (7 pm), the same day is paid in full', () => {
+  const emp = { id: 'e1', joining_date: '2025-01-01', monthly_salary: 60000 };
+  const attendance = fixture('e1', '2026-11', { '2026-11-20': 'nopunchout' });
+  const before = buildPayslip({ employee: emp, ym: '2026-11', attendance, leaves: [], holidays: [], settings, today: '2026-12-05' });
+  const fixed = attendance.map((r) => r.work_date === '2026-11-20' ? { ...r, out_time: ts('2026-11-20', '19:00'), regularised: true } : r);
+  const after = buildPayslip({ employee: emp, ym: '2026-11', attendance: fixed, leaves: [], holidays: [], settings, today: '2026-12-05' });
+  assert.equal(before.lop_days, 1);
+  assert.equal(after.lop_days, 0);
+  assert.equal(after.summary.incomplete, 0);
+  assert.equal(after.net_pay, 60000);
 });
 
 ok('Example 1b: travel expense ₹2,400 is added in full, even with loss-of-pay days', () => {
-  const emp = { id: 'e1', emp_code: 'PC002', full_name: 'Arjun Mehta', joining_date: '2025-01-01', monthly_salary: 60000 };
+  const emp = { id: 'e1', emp_code: 'E002', full_name: 'Arjun Mehta', joining_date: '2025-01-01', monthly_salary: 60000 };
   const attendance = fixture('e1', '2026-11', { '2026-11-03': 'absent' });
   const slip = buildPayslip({ employee: emp, ym: '2026-11', attendance, leaves: [], holidays: [], settings, adjustment: { bonus: 0, incentive: 0, travel_expense: 2400, other_deduction: 0 }, today: '2026-12-05' });
   // LOP 1 day → 60,000 × 29 ÷ 30 = 58,000; plus travel 2,400 = 60,400
@@ -58,7 +72,7 @@ ok('Example 1b: travel expense ₹2,400 is added in full, even with loss-of-pay 
 });
 
 ok('Example 2: joined 18 Nov on ₹45,000 — 17 days before joining are loss of pay', () => {
-  const emp = { id: 'e2', emp_code: 'PC009', full_name: 'New Joiner', joining_date: '2026-11-18', monthly_salary: 45000 };
+  const emp = { id: 'e2', emp_code: 'E009', full_name: 'New Joiner', joining_date: '2026-11-18', monthly_salary: 45000 };
   const attendance = fixture('e2', '2026-11').filter((r) => r.work_date >= '2026-11-18');
   const slip = buildPayslip({ employee: emp, ym: '2026-11', attendance, leaves: [], holidays: [], settings, today: '2026-12-05' });
   assert.equal(slip.lop_days, 17);
@@ -67,7 +81,7 @@ ok('Example 2: joined 18 Nov on ₹45,000 — 17 days before joining are loss of
 });
 
 ok('Example 3: holiday + paid leave + half-day paid leave cost nothing', () => {
-  const emp = { id: 'e3', emp_code: 'PC003', full_name: 'Bina', joining_date: '2024-01-01', monthly_salary: 31000 };
+  const emp = { id: 'e3', emp_code: 'E003', full_name: 'Bina', joining_date: '2024-01-01', monthly_salary: 31000 };
   const attendance = fixture('e3', '2026-11', { '2026-11-09': 'leave', '2026-11-12': 'absent', '2026-11-24': 'half' });
   const leaves = [
     { employee_id: 'e3', from_date: '2026-11-09', to_date: '2026-11-09', paid: true, half_day: false, status: 'approved', days: 1 },
@@ -81,18 +95,115 @@ ok('Example 3: holiday + paid leave + half-day paid leave cost nothing', () => {
   assert.equal(slip.summary.paid_leave, 1.5);
 });
 
-ok('Example 4: full day = in by 10:15 and out from 6:45 pm; short Saturday 10–2 is a full day', () => {
+ok('Example 4: 3 tiers by hours — under 4.5 h absent, 4.5 h to under 9 h half day, 9 h or more present', () => {
   const emp = { id: 'e4', joining_date: '2024-01-01' };
   const row = (d, i, o) => ({ employee_id: 'e4', work_date: d, in_time: ts(d, i), out_time: ts(d, o) });
-  const att = [row('2026-11-02', '10:15', '18:45'), row('2026-11-03', '10:16', '19:00'), row('2026-11-04', '10:00', '18:30'), row('2026-11-07', '10:05', '14:00'), row('2026-11-14', '10:00', '14:00')];
+  const att = [
+    row('2026-11-02', '10:15', '18:45'),   // 8.5 h
+    row('2026-11-03', '10:00', '19:00'),   // 9 h exactly
+    row('2026-11-04', '10:00', '14:00'),   // 4 h
+    row('2026-11-05', '10:00', '14:30'),   // 4.5 h exactly
+    row('2026-11-06', '11:30', '20:45'),   // 9.25 h, came late but stayed late
+    row('2026-11-07', '10:05', '14:00'),   // 1st Saturday (short day): 3.9 h
+    row('2026-11-14', '10:00', '14:00'),   // 2nd Saturday (normal day): 4 h
+    row('2026-11-21', '10:00', '14:00'),   // 3rd Saturday (short day): 4 h
+  ];
   const days = monthDays({ ym: '2026-11', employee: emp, attendance: att, holidays: [], leaves: [], settings, today: '2026-12-01' });
-  assert.equal(days[1].status, 'present');    // 10:15–18:45, inside the grace
-  assert.equal(days[2].status, 'half_day');   // 10:16 without a late mark on file
-  assert.equal(days[3].status, 'half_day');   // left at 6:30 pm
-  assert.equal(days[6].status, 'present');    // 7 Nov = 1st Saturday, 10–2 is a full day
-  assert.equal(days[13].status, 'half_day');  // 14 Nov = 2nd Saturday, normal hours apply
+  assert.equal(days[1].status, 'half_day');   // 8.5 h is under a full day
+  assert.equal(days[2].status, 'present');    // 9 h
+  assert.equal(days[3].status, 'absent');     // 4 h is under the half-day mark
+  assert.equal(days[4].status, 'half_day');   // 4.5 h is exactly the half-day mark
+  assert.equal(days[5].status, 'present');    // hours count, not the clock
+  assert.equal(days[6].status, 'half_day');   // short Saturday: half-day mark 2 h, full day 4 h
+  assert.equal(days[13].status, 'absent');    // 2nd Saturday uses the normal marks
+  assert.equal(days[20].status, 'present');   // short Saturday, 4 h = full day
   assert.equal(days[0].status, 'week_off');
-  assert.equal(days[4].status, 'absent');
+  assert.equal(days[8].status, 'absent');     // no punch at all
+});
+
+ok('Example 4a: day marks follow Settings and shrink on short Saturdays', () => {
+  assert.deepEqual(dayThresholds('2026-11-02', settings), { half: 4.5, full: 9 });
+  assert.deepEqual(dayThresholds('2026-11-07', settings), { half: 2, full: 4 });   // 10–2 is 4 of 9 office hours
+  const s8 = { ...settings, half_day_hours: 4, full_day_hours: 8 };
+  assert.equal(statusForHours(3.99, '2026-11-02', s8), 'absent');
+  assert.equal(statusForHours(4, '2026-11-02', s8), 'half_day');
+  assert.equal(statusForHours(7.99, '2026-11-02', s8), 'half_day');
+  assert.equal(statusForHours(8, '2026-11-02', s8), 'present');
+});
+
+ok('Example 4c: missed punch-out shows as Incomplete (flagged), today it is still "working"', () => {
+  const emp = { id: 'e8', joining_date: '2024-01-01' };
+  const att = [{ employee_id: 'e8', work_date: '2026-11-02', in_time: ts('2026-11-02', '10:00') },
+    { employee_id: 'e8', work_date: '2026-11-03', in_time: ts('2026-11-03', '10:00') },
+    { employee_id: 'e8', work_date: '2026-11-04', in_time: ts('2026-11-04', '10:00'), out_time: ts('2026-11-04', '19:00'), ip_mismatch: true }];
+  const days = monthDays({ ym: '2026-11', employee: emp, attendance: att.slice(0, 2), holidays: [], leaves: [], settings, today: '2026-11-03' });
+  assert.equal(days[1].status, 'incomplete');
+  assert.equal(days[1].flagged, true);
+  assert.equal(days[2].status, 'in_progress');
+  const s = summarize(days, '2026-11');
+  assert.equal(s.incomplete, 1);
+  assert.equal(s.present, 1);                 // the working day today counts as present so far
+  const flaggedIp = monthDays({ ym: '2026-11', employee: emp, attendance: att, holidays: [], leaves: [], settings, today: '2026-11-30' })[3];
+  assert.equal(flaggedIp.status, 'present');  // hours still count while HR checks the office network
+  assert.equal(flaggedIp.ipFlag, true);
+  assert.equal(flaggedIp.flagged, true);
+});
+
+ok('Office punch on mobile data: flagged for HR; once HR decides, the flag goes and the decision counts', () => {
+  const emp = { id: 'e9', joining_date: '2024-01-01' };
+  const row = { employee_id: 'e9', work_date: '2026-11-04', in_time: ts('2026-11-04', '10:00'), out_time: ts('2026-11-04', '19:00'), ip_mismatch: true };
+  const flagged = monthDays({ ym: '2026-11', employee: emp, attendance: [row], holidays: [], leaves: [], settings, today: '2026-11-30' })[3];
+  assert.equal(flagged.ipFlag, true);
+  const decided = monthDays({ ym: '2026-11', employee: emp, attendance: [{ ...row, override_status: 'half_day', override_reason: 'Punch outside the office network reviewed' }],
+    holidays: [], leaves: [], settings, today: '2026-11-30' })[3];
+  assert.equal(decided.status, 'half_day');
+  assert.equal(decided.flagged, false);
+});
+
+ok('3-option decision: HR / manager choice overrides hours, WFH and late marks (Present / Half day / Absent)', () => {
+  const emp = { id: 'e10', joining_date: '2024-01-01', monthly_salary: 30000 };
+  const base = { employee_id: 'e10', in_time: ts('2026-11-02', '10:00'), out_time: ts('2026-11-02', '19:00') };
+  const att = [
+    { ...base, work_date: '2026-11-02', work_mode: 'wfh', mode_status: 'pending' },                                  // waits
+    { ...base, work_date: '2026-11-03', work_mode: 'wfh', mode_status: 'approved', override_status: 'half_day', override_reason: 'Work from home reviewed' },
+    { ...base, work_date: '2026-11-04', late_minutes: 70, late_status: 'rejected', override_status: 'absent', override_reason: 'Late arrival reviewed' },
+    { employee_id: 'e10', work_date: '2026-11-05', in_time: ts('2026-11-05', '10:00'), override_status: 'present', override_reason: 'Missed punch-out: forgot' }];
+  const days = monthDays({ ym: '2026-11', employee: emp, attendance: att, holidays: [], leaves: [], settings, today: '2026-11-30' });
+  assert.equal(days[1].status, 'late_pending');
+  assert.equal(days[1].flagged, true);
+  assert.deepEqual([days[2].status, days[3].status, days[4].status], ['half_day', 'absent', 'present']);
+});
+
+ok('Saturday rules: off, half day, all working and 2nd/4th off (Dec 2026: 5th, 12th, 19th, 26th)', () => {
+  const s = (rule) => ({ ...settings, saturday_rule: rule, saturday_half_day_hours: 2, saturday_full_day_hours: 4 });
+  assert.equal(saturdayKind('2026-12-12', settings), null);                 // no rule: older setup applies
+  assert.equal(dayWeight('2026-12-05', s('off'), []), 0);
+  assert.equal(isWeekOff('2026-12-05', s('off')), true);
+  assert.equal(dayWeight('2026-12-05', s('half_day_working'), []), 0.5);
+  assert.equal(dayWeight('2026-12-12', s('full_working'), []), 1);
+  assert.deepEqual(['2026-12-05', '2026-12-12', '2026-12-19', '2026-12-26'].map((d) => dayWeight(d, s('alternate_2_4_off'), [])), [1, 0, 1, 0]);
+  assert.equal(dayWeight('2026-12-13', s('full_working'), []), 0);          // Sunday stays off
+  // Working Saturdays use the Saturday hours: under 2 h absent, 2–4 h half day, 4 h+ present.
+  assert.deepEqual(dayThresholds('2026-12-05', s('full_working')), { half: 2, full: 4 });
+  assert.equal(statusForHours(1.5, '2026-12-05', s('half_day_working')), 'absent');
+  assert.equal(statusForHours(3, '2026-12-05', s('half_day_working')), 'half_day');
+  assert.equal(statusForHours(4, '2026-12-05', s('half_day_working')), 'present');
+  assert.deepEqual(dayThresholds('2026-12-07', s('full_working')), { half: 4.5, full: 9 });   // weekdays unchanged
+});
+
+ok('Work on a week off or holiday stays paid and is flagged for a Present / Half day / Absent decision', () => {
+  const emp = { id: 'e11', joining_date: '2024-01-01' };
+  const s2 = { ...settings, saturday_rule: 'off', saturday_half_day_hours: 2, saturday_full_day_hours: 4 };
+  const att = [{ employee_id: 'e11', work_date: '2026-12-05', in_time: ts('2026-12-05', '10:00'), out_time: ts('2026-12-05', '13:00') },
+    { employee_id: 'e11', work_date: '2026-12-06', in_time: ts('2026-12-06', '10:00'), out_time: ts('2026-12-06', '19:30') },
+    { employee_id: 'e11', work_date: '2026-12-08', in_time: ts('2026-12-08', '10:00'), out_time: ts('2026-12-08', '12:00') }];
+  const days = monthDays({ ym: '2026-12', employee: emp, attendance: att, holidays: [{ date: '2026-12-08', name: 'Test holiday' }], leaves: [], settings: s2, today: '2026-12-31' });
+  assert.deepEqual([days[4].status, days[4].offDayWork, days[4].flagged, days[4].offDayStatus], ['week_off', true, true, 'half_day']);   // Sat, 3 h
+  assert.deepEqual([days[5].status, days[5].offDayStatus], ['week_off', 'present']);                                                    // Sun, 9.5 h
+  assert.deepEqual([days[7].status, days[7].offDayStatus], ['holiday', 'absent']);                                                       // holiday, 2 h
+  const decided = monthDays({ ym: '2026-12', employee: emp, attendance: [{ ...att[0], override_status: 'present', override_reason: 'Day reviewed' }],
+    holidays: [], leaves: [], settings: s2, today: '2026-12-31' })[4];
+  assert.equal(decided.status, 'present');
 });
 
 ok('Example 4b: leave on the 1st/3rd Saturday counts half a day; full-day leave on a day worked is not used', () => {
@@ -222,12 +333,52 @@ ok('radius + GPS accuracy, tolerance capped at 100 m', () => {
   assert.equal(nearestOffice(19.07807, 72.8777, 90, offices).inside, true);  // 230 m ≤ 150 + 90
 });
 
+ok('GPS: no accuracy or 0 is refused; impossible travel between punches is caught', () => {
+  assert.match(gpsReadingProblem({ lat: 19.07, lng: 72.87, accuracy: 0 }), /accurate/);
+  assert.match(gpsReadingProblem({ lat: 19.07, lng: 72.87, accuracy: undefined }), /accurate/);
+  assert.equal(gpsReadingProblem({ lat: 19.07, lng: 72.87, accuracy: 12 }), null);
+  assert.equal(gpsReadingProblem({ lat: null, lng: null, accuracy: 0 }), null);   // work mode without location
+  const mumbai = { lat: 19.076, lng: 72.8777, accuracy: 10, at: '2026-11-02T10:00:00+05:30' };
+  const delhi5min = { lat: 28.6139, lng: 77.209, accuracy: 15, at: '2026-11-02T10:05:00+05:30' };
+  const delhiNextDay = { ...delhi5min, at: '2026-11-03T10:00:00+05:30' };
+  const wobble = { lat: 19.0768, lng: 72.8777, accuracy: 60, at: '2026-11-02T10:00:20+05:30' };   // 89 m in 20 s
+  assert.ok(isImpossibleTravel(mumbai, delhi5min));             // ~1,150 km in 5 min
+  assert.ok(!isImpossibleTravel(mumbai, delhiNextDay));         // a flight overnight is possible
+  assert.ok(!isImpossibleTravel(mumbai, wobble));               // GPS wobble is not travel
+  assert.ok(isImpossibleTravel(mumbai, { lat: 19.2, lng: 72.8777, accuracy: 10, at: '2026-11-02T10:01:00+05:30' })); // 13.8 km in 1 min
+  assert.ok(!isImpossibleTravel(mumbai, { lat: 19.2, lng: 72.8777, accuracy: 10, at: '2026-11-02T10:01:00+05:30' }, 1200)); // a higher company limit
+  assert.equal(Math.round(travel(mumbai, delhiNextDay).km), 1148);   // straight-line km, minus 25 m of accuracy
+});
+
+ok('Office network: IP ranges are written correctly and checked like the database does', () => {
+  assert.ok(isIpRange('203.0.113.7')); assert.ok(isIpRange('203.0.113.0/24')); assert.ok(isIpRange('10.0.0.0/8'));
+  assert.ok(!isIpRange('203.0.113.5/24'));      // bits after the mask: the database refuses this
+  assert.ok(!isIpRange('300.1.1.1')); assert.ok(!isIpRange('10.0.0.0/33')); assert.ok(!isIpRange('office wifi'));
+  assert.ok(ipInRanges('8.8.8.8', []));          // no list = every address is fine
+  assert.ok(ipInRanges('10.4.5.6', ['10.0.0.0/8']));
+  assert.ok(ipInRanges('203.0.113.7', ['203.0.113.7']));
+  assert.ok(!ipInRanges('8.8.8.8', ['10.0.0.0/8', '192.168.1.0/24']));
+  assert.ok(!ipInRanges(null, ['10.0.0.0/8']));
+});
+
 console.log('\nValidation');
 ok('Aadhaar, PAN, mobile', () => {
   assert.ok(isAadhaar('1234 5678 9012')); assert.ok(!isAadhaar('12345678901'));
   assert.ok(isPAN('ABCDE1234F')); assert.ok(!isPAN('ABCD1234F5'));
   assert.ok(isMobile('9876543210')); assert.ok(!isMobile('+919876543210'));
   assert.equal(maskAadhaar('123456789012'), 'XXXX XXXX 9012');
+});
+
+
+console.log('\nSign-off on documents');
+ok('Own words with {company}; an empty box prints nothing (no default words)', () => {
+  assert.equal(signOffText({ sign_off_letter: 'Best regards,\nFor {company}' }, 'letter', 'Acme'), 'Best regards,\nFor Acme');
+  assert.equal(signOffText({ sign_off_letter: '   ' }, 'letter', 'Acme'), '');
+  assert.equal(signOffText({}, 'email', 'Acme'), '');
+  assert.equal(signOffText({}, 'payslip', 'Acme'), '');
+  assert.equal(signOffText({ sign_off_payslip: 'Signed digitally.' }, 'payslip', 'Acme'), 'Signed digitally.');
+  assert.equal(companyHead({ sign_off_letter: 'Thanks,' }, 'letter').signOff.letter, 'Thanks,');
+  assert.ok(!Object.keys(companyHead({ sign_off_letter: 'Thanks,' }, 'letter')).includes('signOff')); // not printed as a letterhead field
 });
 
 console.log(`\nAll ${n} calculation checks passed.\n`);

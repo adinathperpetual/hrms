@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Runs supabase/schema.sql twice against a throw-away local Postgres database
-# (with a small stand-in for Supabase's auth schema), then the behaviour tests.
+# SQL tests on a throw-away local Postgres database (needs psql/createdb).
+#   1. a small stand-in for Supabase (auth and storage)
+#   2. supabase/schema.sql, twice (it must be safe to re-run), then the base behaviour tests
+#   3. every change in supabase/migrations, in the order listed in its README
+#   4. the tests for those changes (packages, product name, attendance rules, sign-up)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DB=${TEST_DB:-hrms_schema_test}
@@ -14,5 +17,16 @@ echo "schema applied once"
 $PSQL -d "$DB" -f supabase/schema.sql
 echo "schema applied twice (re-run safe)"
 $PSQL -d "$DB" -f supabase/tests/10_tests.sql
+# The changes made since the base schema, oldest first (same list as supabase/migrations/README.md).
+for m in security_fixes roles multi_company packages product_name attendance_rules kyc_audit billing tenant_login signoff_own_login alerts_request_log web_push; do
+  f="supabase/migrations/"*"_${m}.sql"
+  f=$(ls $f)
+  $PSQL -d "$DB" -f "$f"
+  echo "applied $(basename "$f")"
+done
+for t in supabase/tests/[2-9]*.sql; do
+  $PSQL -d "$DB" -f "$t"
+  echo "passed $(basename "$t")"
+done
 dropdb "$DB"
 echo "All SQL tests passed."

@@ -1,17 +1,19 @@
 import { useRef, useState } from 'react';
-import { MapPin, Plus, Trash2, Crosshair, ExternalLink, CalendarPlus, Building2, ImageUp, RotateCcw, FileSpreadsheet } from 'lucide-react';
+import { MapPin, Plus, Trash2, Crosshair, ExternalLink, CalendarPlus, Building2, ImageUp, FileSpreadsheet } from 'lucide-react';
 import ImportDialog from '../../components/ImportDialog.jsx';
 import LetterheadSettings from '../../components/LetterheadSettings.jsx';
+import BillingSection from '../../components/BillingSection.jsx';
 import { DefaultMark, PreviewLogo } from '../../components/Logo.jsx';
 import { fileToLogo, DEFAULT_APP_NAME } from '../../components/Brand.jsx';
 import { useApp } from '../../components/AppContext.jsx';
 import { useAsync, getFreshPosition } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
-import { PageHeader, TextInput, Field, Toggle, EmptyState, SkeletonRows } from '../../components/ui.jsx';
+import { PageHeader, TextInput, Field, Toggle, Select, EmptyState, SkeletonRows } from '../../components/ui.jsx';
 import Modal from '../../components/Modal.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { DAY_SHORT, fmtDate, dayName, todayIST } from '../../lib/dates.js';
-import { isEmail } from '../../lib/validate.js';
+import { isEmail, isIpRange } from '../../lib/validate.js';
+import { SIGN_OFF_EXAMPLES } from '../../lib/signOff.js';
 import * as importers from '../../lib/importers.js';
 
 export const ONBOARDING_DEFAULT = `Dear {first_name},
@@ -110,9 +112,11 @@ function OfficeForm({ office, onClose, onSaved }) {
 }
 
 export default function Settings() {
-  const { settings, reloadBase } = useApp();
+  const { settings, reloadBase, access } = useApp();
   const toast = useToast();
-  const [s, setS] = useState({ ...settings, short_saturdays: settings.short_saturdays || [1, 3], letterhead_fields: settings.letterhead_fields || [], payslip_fields: settings.payslip_fields || [], app_name: settings.app_name || DEFAULT_APP_NAME, logo_data: settings.logo_data || '', week_offs: settings.week_offs || [0] });
+  const [s, setS] = useState({ ...settings, short_saturdays: settings.short_saturdays || [1, 3], letterhead_fields: settings.letterhead_fields || [], payslip_fields: settings.payslip_fields || [], app_name: settings.app_name || DEFAULT_APP_NAME, logo_data: settings.logo_data || '', week_offs: settings.week_offs || [0],
+    // Punch checks: office internet addresses are edited as one per line.
+    saturday_rule: settings.saturday_rule || '', saturday_half_day_hours: settings.saturday_half_day_hours ?? 2, saturday_full_day_hours: settings.saturday_full_day_hours ?? 4, office_ips_text: (settings.allowed_office_ips || []).join('\n'), max_travel_kmph: settings.max_travel_kmph ?? 200 });
   const fileRef = useRef(null);
   const pickLogo = async (e) => {
     const f = e.target.files?.[0]; e.target.value = '';
@@ -133,23 +137,30 @@ export default function Settings() {
   const save = async (e) => {
     e.preventDefault();
     const v = {};
-    if (!(s.app_name?.trim().length >= 2 && s.app_name.trim().length <= 60)) v.app_name = 'Use 2–60 characters, e.g. Perpetual Capital HRMS.';
+    if (!(s.app_name?.trim().length >= 2 && s.app_name.trim().length <= 60)) v.app_name = 'Use 2–60 characters, e.g. Acme HR.';
     if (!s.company_name?.trim()) v.company_name = 'Enter the company name — it’s printed on every payslip.';
-    if (s.hr_email && !isEmail(s.hr_email)) v.hr_email = 'Enter a valid email, e.g. careers@perpetualcapital.in';
+    if (s.hr_email && !isEmail(s.hr_email)) v.hr_email = 'Enter a valid email, e.g. hr@yourcompany.com';
     if (!(Number(s.leave_per_month) >= 0 && Number(s.leave_per_month) <= 5)) v.leave_per_month = 'Use a number from 0 to 5.';
     if (!(Number(s.half_day_hours) > 0 && Number(s.half_day_hours) < Number(s.full_day_hours))) v.half_day_hours = 'Half-day hours must be above 0 and less than full-day hours.';
     if (!(Number(s.full_day_hours) > 0 && Number(s.full_day_hours) <= 16)) v.full_day_hours = 'Use a number from 1 to 16.';
     if (!/^\d{2}:\d{2}/.test(s.office_start || '') || !/^\d{2}:\d{2}/.test(s.office_end || '') || s.office_end <= s.office_start) v.office_end = 'Office closing time must be after opening time.';
     if (!(Number(s.late_buffer_minutes) >= 0 && Number(s.late_buffer_minutes) <= 240)) v.late_buffer_minutes = 'Use 0 to 240 minutes.';
     if (!(Number(s.late_marks_allowed) >= 0 && Number(s.late_marks_allowed) <= 31)) v.late_marks_allowed = 'Use 0 to 31.';
-    if (!s.go_live_date) v.go_live_date = 'Pick the date you started using Perpetual Capital HRMS.';
+    if (!s.go_live_date) v.go_live_date = 'Pick the date you started using this HRMS.';
+    const ips = (s.office_ips_text || '').split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+    const badIp = ips.find((x) => !isIpRange(x));
+    if (badIp) v.office_ips = `“${badIp}” is not an internet address. Use one per line, like 203.0.113.10 or 203.0.113.0/24.`;
+    if (s.saturday_rule && !(Number(s.saturday_half_day_hours) > 0 && Number(s.saturday_half_day_hours) < Number(s.saturday_full_day_hours) && Number(s.saturday_full_day_hours) <= 16)) v.saturday_hours = 'Saturday half-day hours must be above 0 and less than Saturday full-day hours.';
+    if (!(Number(s.max_travel_kmph) >= 50 && Number(s.max_travel_kmph) <= 1200)) v.max_travel_kmph = 'Use 50 to 1200 km/h.';
     setErr(v); if (Object.keys(v).length) { toast.error('Please fix the highlighted fields'); return; }
     setBusy(true);
     try {
       await api.saveSettings({ app_name: s.app_name.trim(), logo_data: s.logo_data || '', company_name: s.company_name.trim(), company_address: s.company_address || '', hr_email: s.hr_email || '', leave_per_month: Number(s.leave_per_month), go_live_date: s.go_live_date, half_day_hours: Number(s.half_day_hours), full_day_hours: Number(s.full_day_hours), week_offs: s.week_offs, office_start: s.office_start.slice(0, 5), office_end: s.office_end.slice(0, 5), late_buffer_minutes: Number(s.late_buffer_minutes), late_marks_allowed: Number(s.late_marks_allowed),
         grace_minutes: Number(s.grace_minutes ?? 15), short_saturdays: s.short_saturdays, short_day_end: (s.short_day_end || '14:00').slice(0, 5),
         legal_name: s.legal_name || '', tagline: s.tagline || '', cin: (s.cin || '').toUpperCase(), gstin: (s.gstin || '').toUpperCase(), phone: s.phone || '', company_email: s.company_email || '', website: s.website || '',
-        letterhead_fields: s.letterhead_fields, payslip_fields: s.payslip_fields, onboarding_subject: s.onboarding_subject || '', onboarding_body: s.onboarding_body || '' });
+        letterhead_fields: s.letterhead_fields, payslip_fields: s.payslip_fields, onboarding_subject: s.onboarding_subject || '', onboarding_body: s.onboarding_body || '',
+        sign_off_letter: (s.sign_off_letter || '').trim() || null, sign_off_email: (s.sign_off_email || '').trim() || null, sign_off_payslip: (s.sign_off_payslip || '').trim() || null,
+        saturday_rule: s.saturday_rule || null, saturday_half_day_hours: Number(s.saturday_half_day_hours), saturday_full_day_hours: Number(s.saturday_full_day_hours), allowed_office_ips: ips, max_travel_kmph: Number(s.max_travel_kmph) });
       await reloadBase(); toast.success('Settings saved');
     } catch (x) { toast.error('Couldn’t save settings', { detail: friendlyError(x) }); } finally { setBusy(false); }
   };
@@ -186,10 +197,11 @@ export default function Settings() {
               <div className="flex flex-wrap gap-2">
                 <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="hidden" onChange={pickLogo} />
                 <button type="button" className="btn-outline" onClick={() => fileRef.current?.click()}><ImageUp className="w-4 h-4" />Upload logo</button>
-                {s.logo_data && <button type="button" className="btn-ghost" onClick={() => setS((x) => ({ ...x, logo_data: '' }))}><RotateCcw className="w-4 h-4" />Use default</button>}
+                {/* No "Use default" button here on purpose: the SaaS owner asked that companies keep a logo
+                    once one is uploaded. To change it, HR uploads a new one. */}
               </div>
             </div>
-            <p className="hint">Square images look best. PNG, JPG, SVG or WebP; it’s resized to 256 × 256. The menu and browser tab update straight away; the icon used when installing the app updates within a day.</p>
+            <p className="hint">Square images look best. PNG, JPG, SVG or WebP; it’s resized to 256 × 256. The menu and browser tab update straight away. The app installed on phones shows the HRMS product’s own name and icon.</p>
             <TextInput label="App name" name="app_name" className="mt-4" value={s.app_name} onChange={set('app_name')} error={err.app_name} hint="The last word is shown in a lighter weight, e.g. Perpetual Capital HRMS." />
             <div className="mt-3 rounded-2xl bg-navy px-4 py-3.5" aria-label="Preview">
               <PreviewLogo name={s.app_name || DEFAULT_APP_NAME} logo={s.logo_data} />
@@ -201,14 +213,14 @@ export default function Settings() {
               <TextInput label="Company name" name="company_name" value={s.company_name} onChange={set('company_name')} error={err.company_name} />
               <Field label="Address" htmlFor="company_address" hint="Printed under the name on salary slips."><textarea id="company_address" className="input py-2.5 min-h-[72px]" value={s.company_address || ''} onChange={set('company_address')} /></Field>
               <TextInput label="HR reply-to email" name="hr_email" type="email" value={s.hr_email || ''} onChange={set('hr_email')} error={err.hr_email} hint="Replies to payslip emails go here." />
-              <TextInput label="Legal name" name="legal_name" value={s.legal_name || ''} onChange={set('legal_name')} placeholder="PERPETUAL CAPITAL ADVISORS PVT LTD" hint="Shown on the letterhead and payslips instead of the company name." />
+              <TextInput label="Legal name" name="legal_name" value={s.legal_name || ''} onChange={set('legal_name')} placeholder="ACME TRADERS PVT LTD" hint="Shown on the letterhead and payslips instead of the company name." />
               <TextInput label="Tagline" name="tagline" value={s.tagline || ''} onChange={set('tagline')} placeholder="Where Insight Meets Investment Success" />
               <div className="grid sm:grid-cols-2 gap-4">
                 <TextInput label="CIN" name="cin" value={s.cin || ''} onChange={(e) => set('cin')(e.target.value.toUpperCase())} placeholder="U67190PN2022PTC213551" />
                 <TextInput label="GSTIN" name="gstin" value={s.gstin || ''} onChange={(e) => set('gstin')(e.target.value.toUpperCase())} placeholder="27ABCDE1234F1Z5" />
                 <TextInput label="Phone" name="phone" value={s.phone || ''} onChange={set('phone')} placeholder="+91 90219 87900" />
-                <TextInput label="Company email" name="company_email" type="email" value={s.company_email || ''} onChange={set('company_email')} placeholder="support@perpetualinv.com" />
-                <TextInput label="Website" name="website" value={s.website || ''} onChange={set('website')} placeholder="perpetualinv.com" className="sm:col-span-2" />
+                <TextInput label="Company email" name="company_email" type="email" value={s.company_email || ''} onChange={set('company_email')} placeholder="support@yourcompany.com" />
+                <TextInput label="Website" name="website" value={s.website || ''} onChange={set('website')} placeholder="yourcompany.com" className="sm:col-span-2" />
               </div>
             </div>
           </div>
@@ -233,16 +245,27 @@ export default function Settings() {
             <div className="grid sm:grid-cols-2 gap-4 mt-3">
               <TextInput label="Paid leave per month" name="leave_per_month" type="number" step="0.25" value={s.leave_per_month} onChange={set('leave_per_month')} error={err.leave_per_month} />
               <TextInput label="Go-live date" name="go_live_date" type="date" value={s.go_live_date} onChange={set('go_live_date')} error={err.go_live_date} hint="Leave accrues from here (or joining)." />
-              <TextInput label="Half-day below (hours)" name="half_day_hours" type="number" step="0.25" value={s.half_day_hours} onChange={set('half_day_hours')} error={err.half_day_hours} hint="Fewer hours than this = half day." />
-              <TextInput label="Full day (hours)" name="full_day_hours" type="number" step="0.25" value={s.full_day_hours} onChange={set('full_day_hours')} error={err.full_day_hours} hint="Fills the punch dial." />
+              <TextInput label="Half-day below (hours)" name="half_day_hours" type="number" step="0.25" value={s.half_day_hours} onChange={set('half_day_hours')} error={err.half_day_hours} hint="Fewer hours than this = absent. From this up to a full day = half day." />
+              <TextInput label="Full day (hours)" name="full_day_hours" type="number" step="0.25" value={s.full_day_hours} onChange={set('full_day_hours')} error={err.full_day_hours} hint="This many hours or more = present. Also fills the punch dial." />
             </div>
             <div className="grid sm:grid-cols-2 gap-4 mt-4">
               <TextInput label="Office opens" name="office_start" type="time" value={(s.office_start || '10:00').slice(0, 5)} onChange={set('office_start')} hint="Punching in after this is a late mark." />
               <TextInput label="Office closes" name="office_end" type="time" value={(s.office_end || '19:00').slice(0, 5)} onChange={set('office_end')} error={err.office_end} hint="Used for days before tracking started." />
               <TextInput label="Late buffer (minutes)" name="late_buffer_minutes" type="number" value={s.late_buffer_minutes ?? 60} onChange={set('late_buffer_minutes')} error={err.late_buffer_minutes} hint="Later than this always needs a reason." />
               <TextInput label="Late marks allowed a month" name="late_marks_allowed" type="number" value={s.late_marks_allowed ?? 3} onChange={set('late_marks_allowed')} error={err.late_marks_allowed} hint="After these, a reason and HR approval are needed." />
-              <TextInput label="Grace (minutes)" name="grace_minutes" type="number" value={s.grace_minutes ?? 15} onChange={set('grace_minutes')} hint="In by 10:15 and out from 6:45 pm is still a full day." />
+              <TextInput label="Grace (minutes)" name="grace_minutes" type="number" value={s.grace_minutes ?? 15} onChange={set('grace_minutes')} hint="Punching in this many minutes after opening is not a late mark." />
               <TextInput label="Short Saturday ends" name="short_day_end" type="time" value={(s.short_day_end || '14:00').slice(0, 5)} onChange={set('short_day_end')} hint="Leave on these days counts as half a day." />
+            </div>
+            <div className="grid sm:grid-cols-3 gap-4 mt-4">
+              <Select label="Saturdays" name="saturday_rule" value={s.saturday_rule} onChange={set('saturday_rule')} hint="Leave as before to keep using the short Saturdays and weekly offs below.">
+                <option value="">As before</option>
+                <option value="full_working">All working, full day</option>
+                <option value="half_day_working">All working, half day</option>
+                <option value="alternate_2_4_off">2nd and 4th off, others full day</option>
+                <option value="off">All off</option>
+              </Select>
+              <TextInput label="Saturday half day from (hours)" name="saturday_half_day_hours" type="number" step="0.25" value={s.saturday_half_day_hours} onChange={set('saturday_half_day_hours')} error={err.saturday_hours} />
+              <TextInput label="Saturday full day (hours)" name="saturday_full_day_hours" type="number" step="0.25" value={s.saturday_full_day_hours} onChange={set('saturday_full_day_hours')} hint="Hours needed for Present on a working Saturday." />
             </div>
             <Field label="Short Saturdays" className="mt-4">
               <div className="flex flex-wrap gap-1.5">
@@ -252,6 +275,13 @@ export default function Settings() {
                 ); })}
               </div>
             </Field>
+            <div className="mt-5 rounded-2xl bg-surface-2 px-4 py-3 space-y-3">
+              <h3 className="font-semibold text-[15px]">Punch checks</h3>
+              <Field label="Office internet addresses (optional)" htmlFor="office_ips" error={err.office_ips} hint="One per line, e.g. 203.0.113.10 or 203.0.113.0/24. Office punches from any other network (like mobile data) still go through and are flagged in Approvals for you to check. Work from home and client visits skip this. Leave empty to skip this check.">
+                <textarea id="office_ips" className="input py-2.5 min-h-[76px] font-mono text-[14px]" value={s.office_ips_text} onChange={set('office_ips_text')} placeholder="203.0.113.10" />
+              </Field>
+              <TextInput label="Fastest believable travel (km/h)" name="max_travel_kmph" type="number" value={s.max_travel_kmph} onChange={set('max_travel_kmph')} error={err.max_travel_kmph} hint="A punch that would need faster travel from the last punch is refused as a faked location." />
+            </div>
             <Field label="Weekly offs" className="mt-4">
               <div className="flex flex-wrap gap-1.5">
                 {DAY_SHORT.map((d, i) => (
@@ -260,6 +290,18 @@ export default function Settings() {
                 ))}
               </div>
             </Field>
+          </div>
+          <div className="pt-5 border-t border-line/70">
+            {/* Sign-off: each company writes its own closing words. There are no default words: an empty box prints nothing. */}
+            <h2 className="section-title">Sign-off on documents</h2>
+            <p className="hint !mt-0.5">Your own closing words, for example “Yours sincerely,” or “Best regards,”. Write {'{company}'} where your company’s name should go. Nothing is printed from an empty box.</p>
+            <Field label="HR letters" htmlFor="sign_off_letter" className="mt-3" hint={`Printed above the signature on offer, experience and other letters. The first line is normal, the next lines are bold. Example: ${SIGN_OFF_EXAMPLES.letter.replace('\n', ' / ')}`}>
+              <textarea id="sign_off_letter" className="input py-2.5 min-h-[72px]" maxLength={300} value={s.sign_off_letter || ''} onChange={set('sign_off_letter')} />
+            </Field>
+            <Field label="Payslip emails" htmlFor="sign_off_email" className="mt-3" hint={`The last lines of the email that sends each payslip. Example: ${SIGN_OFF_EXAMPLES.email.replace('\n', ' / ')}`}>
+              <textarea id="sign_off_email" className="input py-2.5 min-h-[72px]" maxLength={300} value={s.sign_off_email || ''} onChange={set('sign_off_email')} />
+            </Field>
+            <TextInput label="Note at the bottom of salary slips" name="sign_off_payslip" className="mt-3" maxLength={160} value={s.sign_off_payslip || ''} onChange={set('sign_off_payslip')} hint={`Example: ${SIGN_OFF_EXAMPLES.payslip}`} />
           </div>
           <div className="pt-5 border-t border-line/70">
             <h2 className="section-title">On-boarding email</h2>
@@ -271,6 +313,8 @@ export default function Settings() {
         </form>
 
         <WorkModes />
+        {/* Billing is hidden for the main company (Perpetual): it is never billed. */}
+        {!access?.company?.is_default && <BillingSection />}
         <section className="card overflow-hidden self-start">
           <div className="flex items-center justify-between px-5 pt-5 pb-2"><h2 className="section-title">Office locations</h2><button className="btn-outline !min-h-[40px] text-sm" onClick={() => setOffice({ name: '', lat: '', lng: '', radius_m: 150, active: true })}><Plus className="w-4 h-4" />Add</button></div>
           {!offices.data ? <div className="p-5"><SkeletonRows rows={2} /></div> : offices.data.length === 0 ? <EmptyState icon={Building2} title="No offices yet">Add at least one office so employees can punch in. Stand in the office and tap “Use my current location”.</EmptyState> : (

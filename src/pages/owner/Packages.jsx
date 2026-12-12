@@ -52,7 +52,10 @@ export default function Packages({ list }) {
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {(list.data || []).map((p) => {
-            const included = FEATURES.filter((f) => p.features?.[f.key] !== false);
+            // Usual features count towards "every feature"; extras (startsOff) are listed on their own.
+            const core = FEATURES.filter((f) => !f.startsOff);
+            const included = core.filter((f) => p.features?.[f.key] !== false);
+            const extras = FEATURES.filter((f) => f.startsOff && p.features?.[f.key] === true);
             return (
               <section key={p.id} className={`card p-5 ${p.active ? '' : 'opacity-70'}`}>
                 <div className="flex items-start justify-between gap-3">
@@ -70,7 +73,8 @@ export default function Packages({ list }) {
                   <div><dt className="text-muted">Staff limit</dt><dd className="font-semibold num">{p.max_employees || 'No limit'}</dd></div>
                 </dl>
                 <p className="text-[13px] text-muted mt-3">
-                  {included.length === FEATURES.length ? 'Includes every feature' : `Includes ${included.length} of ${FEATURES.length} features. Not included: ${FEATURES.filter((f) => p.features?.[f.key] === false).map((f) => f.label).join(', ')}`}
+                  {included.length === core.length ? 'Includes every feature' : `Includes ${included.length} of ${core.length} features. Not included: ${core.filter((f) => p.features?.[f.key] === false).map((f) => f.label).join(', ')}`}
+                  {extras.length ? `. Extras: ${extras.map((f) => f.label).join(', ')}` : ''}
                 </p>
                 <div className="flex flex-wrap gap-2 mt-4">
                   <button className="btn-ghost" onClick={() => setEditing(p)}>Edit</button>

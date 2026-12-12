@@ -3,23 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Perpetual Capital HRMS</title>
-    <meta name="description" content="Perpetual Capital HRMS — attendance, leave and payslips for Perpetual Capital." />
-    <meta name="application-name" content="Perpetual Capital HRMS" />
-    <meta name="apple-mobile-web-app-title" content="PC HRMS" />
+    <title>HRMS</title>
+    <meta name="description" content="HRMS: attendance, leave and payslips." />
+    <meta name="application-name" content="HRMS" />
+    <meta name="apple-mobile-web-app-title" content="HRMS" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="theme-color" content="#15233F" />
+    <meta name="theme-color" content="#090E1A" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <script>
-      // Apply the saved or system theme before first paint to avoid a flash.
+      // Apply the look before first paint to avoid a flash: the person's own choice,
+      // else dark (the default). Same key as useTheme() in src/components/hooks.js.
       (function () {
         try {
-          var t = localStorage.getItem('pc-hrms-theme') || 'system';
+          var t = localStorage.getItem('hrms-theme-choice') || 'dark';
           var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
           if (dark) document.documentElement.classList.add('dark');
         } catch (e) {}
@@ -28,7 +29,7 @@
   </head>
   <body>
     <div id="root"></div>
-    <noscript>Perpetual Capital HRMS needs JavaScript to run.</noscript>
+    <noscript>HRMS needs JavaScript to run.</noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

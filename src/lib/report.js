@@ -13,7 +13,7 @@ function summaryRow(emp, s, settings) {
   return {
     'Employee ID': emp.emp_code, Name: emp.full_name, Department: emp.department || '',
     Present: s.present, 'Half days': s.half_day, 'Paid leave': s.paid_leave, 'Unpaid leave': s.unpaid_leave,
-    Absent: s.absent, Holidays: s.holiday, 'Week offs': s.week_off, 'Missed punch-outs': s.missed_punch, 'Late marks': lateNote(s, settings),
+    Absent: s.absent, Holidays: s.holiday, 'Week offs': s.week_off, 'Incomplete (no punch-out)': s.incomplete, 'Late marks': lateNote(s, settings),
     Hours: s.hours, 'Loss-of-pay days': s.lop_days, 'Paid days': s.paid_days,
   };
 }
@@ -47,7 +47,7 @@ export function attendanceWorkbook({ ym, people, offices = [], settings }) {
   const summary = single
     ? Object.entries(summaryRow(people[0].employee, people[0].summary, settings)).map(([Item, Value]) => ({ Item, Value }))
     : people.map((p) => summaryRow(p.employee, p.summary, settings));
-  const head = [{ Item: 'Perpetual Capital HRMS — Attendance report', Value: monthLabel(ym) }];
+  const head = [{ Item: 'Attendance report', Value: monthLabel(ym) }];
   XLSX.utils.book_append_sheet(wb, sheet(single ? [...head, ...summary] : summary, { Name: 24, Item: 40, Value: 20 }), 'Summary');
   const log = people.flatMap((p) => logRows(p.employee, p.days, offices, settings));
   const cols = single ? log.map(({ 'Employee ID': _a, Name: _b, ...r }) => r) : log;

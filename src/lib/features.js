@@ -6,7 +6,9 @@
 // refused when attendance is off). This file only decides what the app SHOWS.
 //
 // Rule: a switch that has never been set counts as ON, so existing companies
-// keep everything they had.
+// keep everything they had. The exception is a switch marked `startsOff`
+// (for example the company's own sign-in page): it is an extra that the owner
+// gives only to chosen packages or companies, so it starts OFF.
 
 // Every switch, in the order the owner screen lists them, with a plain label.
 export const FEATURES = [
@@ -24,10 +26,13 @@ export const FEATURES = [
   { key: 'onboarding_email', label: 'Welcome email for new staff', group: 'Documents' },
   { key: 'managers', label: 'Managers see their team', group: 'People' },
   { key: 'birthdays', label: 'Team birthdays on the home page', group: 'People' },
+  // Extra: the sign-in page shows the company's own name and logo instead of the HRMS product's.
+  { key: 'own_login_page', label: 'Company’s own name and logo on the sign-in page', group: 'Branding', startsOff: true },
 ];
 
-// All switches on. Used in demo mode and while the company's switches are loading.
-export const ALL_ON = Object.fromEntries(FEATURES.map((f) => [f.key, true]));
+// Every switch at its starting value: all on, except the extras marked `startsOff`.
+// Used for a new package, in demo mode and while the company's switches are loading.
+export const ALL_ON = Object.fromEntries(FEATURES.map((f) => [f.key, !f.startsOff]));
 
 // Is this switch on? Missing switches count as on.
 export const hasFeature = (features, key) => !features || features[key] !== false;

@@ -1,6 +1,6 @@
-# Perpetual Capital HRMS
+# HRMS
 
-Attendance with GPS punch-in, leave, payslips and payroll for Perpetual Capital. It runs in any browser and installs on Android and iPhone like an app.
+Attendance with GPS punch-in, leave, payslips and payroll for small Indian companies. It runs in any browser and installs on Android and iPhone like an app.
 
 - **Employees** punch in and out from the office, see their attendance calendar, apply for leave and download payslips.
 - **HR users** see who's in today, manage employees, correct attendance, approve leave, enter bonuses and incentives, and change company settings.
@@ -21,7 +21,7 @@ Allow about 45 minutes. You'll need:
 ### Step 1 — Create the database (Supabase)
 
 1. Go to <https://supabase.com>, sign up (free) and click **New project**.
-2. Name it `perpetual-capital-hrms`. Choose a strong database password and save it in your password manager.
+2. Name it `hrms`. Choose a strong database password and save it in your password manager.
 3. For **Region**, choose **South Asia (Mumbai)**. Click **Create new project** and wait about 2 minutes.
 4. In the left menu, open **SQL Editor** → **New query**.
 5. Open the file [`supabase/schema.sql`](supabase/schema.sql) in this repository, copy **all** of it, paste it into the editor and click **Run**. You should see "Success. No rows returned".
@@ -33,11 +33,11 @@ Still in **SQL Editor**, open a new query, paste the following, **change the det
 
 ```sql
 insert into employees (emp_code, full_name, email, joining_date, role, monthly_salary, department, designation)
-values ('PC001', 'Your Name', 'you@perpetualcapital.in', '2024-01-01', 'hr', 0, 'Human Resources', 'HR Manager');
+values ('E001', 'Your Name', 'you@yourcompany.com', '2024-01-01', 'hr', 0, 'Human Resources', 'HR Manager');
 
--- The date you start using Perpetual Capital HRMS (leave starts accruing from here)
-update settings set go_live_date = '2026-12-01', company_name = 'Perpetual Capital',
-       company_address = 'Your office address', hr_email = 'careers@perpetualcapital.in' where id = 1;
+-- The date you start using HRMS (leave starts accruing from here)
+update settings set go_live_date = '2026-12-01', company_name = 'Your Company',
+       company_address = 'Your office address', hr_email = 'hr@yourcompany.com' where id = 1;
 ```
 
 Only emails in the employee list can create a login. That includes this first HR user. Add everyone else from inside the app (**HR desk → Employees → Add employee**).
@@ -58,7 +58,7 @@ Only emails in the employee list can create a login. That includes this first HR
    | Port | `587` |
    | Username | the careers mailbox |
    | Password | its password |
-   | Sender name | `Perpetual Capital HRMS` |
+   | Sender name | `HRMS` |
 
 4. Open **Project Settings → API** and keep this page open. You need three values in Step 4:
    - **Project URL**;
@@ -70,7 +70,7 @@ Only emails in the employee list can create a login. That includes this first HR
 So that "Forgot password" sends a link that opens the app's own reset screen:
 
 1. In Supabase, open **Authentication → Emails → Reset Password**.
-2. Set **Subject** to `Reset your Perpetual Capital HRMS password`.
+2. Set **Subject** to `Reset your HRMS password`.
 3. Replace the message body with the contents of [`supabase/email-templates/reset-password.html`](supabase/email-templates/reset-password.html), and click **Save**.
 
 Employees then reset their password like this: enter email → open the link in the email → choose a new password → back to sign in.
@@ -84,8 +84,8 @@ In this repository on GitHub, open **Settings → Secrets and variables → Acti
 | `SUPABASE_URL` | Project URL from Supabase (used by the monthly payslip job) |
 | `SUPABASE_ANON_KEY` | optional — the web app already reads the URL and publishable key from `.env`; set this only to override it |
 | `SUPABASE_SERVICE_ROLE_KEY` | service_role key |
-| `RESEND_API_KEY` | **recommended:** a Resend sending-only API key for `mail.perpetualinv.com` (then `SMTP_USER`/`SMTP_PASS` aren't needed, and add the variable `MAIL_FROM` = `hr@mail.perpetualinv.com`) |
-| `SMTP_USER` | the careers mailbox address, e.g. `careers@perpetualcapital.in` |
+| `RESEND_API_KEY` | **recommended:** a Resend sending-only API key for `mail.yourcompany.com` (then `SMTP_USER`/`SMTP_PASS` aren't needed, and add the variable `MAIL_FROM` = `hr@mail.yourcompany.com`) |
+| `SMTP_USER` | the careers mailbox address, e.g. `hr@yourcompany.com` |
 | `SMTP_PASS` | that mailbox's password (or app password) |
 
 Optional: to send payslips from a different address than `SMTP_USER`, open the **Variables** tab and add a variable named `MAIL_FROM`. The `SMTP_USER` mailbox must have **Send As** permission for that address.
@@ -94,10 +94,10 @@ Optional: to send payslips from a different address than `SMTP_USER`, open the *
 
 1. Open **Settings → Pages** in this repository.
 2. Under **Build and deployment → Source**, choose **GitHub Actions**.
-3. Merge or push to the `main` branch. The **Deploy Perpetual Capital HRMS** workflow builds the app and publishes it. Watch it in the **Actions** tab; it takes about 2 minutes.
+3. Merge or push to the `main` branch. The **Deploy HRMS** workflow builds the app and publishes it. Watch it in the **Actions** tab; it takes about 2 minutes.
 4. Your app is at `https://<your-github-name>.github.io/<repo-name>/`.
 
-> The web app's Supabase project is set in [`.env`](.env) (`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`). The publishable key is meant to be public. If you open the app and see **Demo mode**, that file is missing or empty. Fix it, then re-run the deploy workflow (**Actions → Deploy Perpetual Capital HRMS → Run workflow**).
+> The web app's Supabase project is set in [`.env`](.env) (`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`). The publishable key is meant to be public. If you open the app and see **Demo mode**, that file is missing or empty. Fix it, then re-run the deploy workflow (**Actions → Deploy HRMS → Run workflow**).
 
 ### Step 6 — Allow the careers mailbox to send email (Microsoft 365)
 
@@ -130,14 +130,14 @@ Microsoft 365 blocks apps from sending mail until you allow it for the mailbox.
 
 ### Step 8 — Test the payslip email with a dry run
 
-1. In GitHub, open **Actions → Monthly salary slips (Perpetual Capital HRMS) → Run workflow**.
+1. In GitHub, open **Actions → Monthly salary slips (HRMS) → Run workflow**.
 2. Leave **Dry run** ticked and click **Run workflow**.
 3. When it finishes, open the run.
    - The summary lists each person and their net pay.
    - Download the **salary-slips** artifact to check the PDFs.
    - A dry run saves nothing and emails nobody.
 4. To send for real to one person first, run it again with these options:
-   - **Employee ID:** your own, e.g. `PC001`;
+   - **Employee ID:** your own, e.g. `E001`;
    - **Dry run:** unticked.
 5. From then on, it runs by itself on the **5th of every month at 9:00 am IST** for the previous month.
    - Anyone who has already been emailed that month is skipped.
@@ -153,7 +153,7 @@ Before the 5th, HR should open **HR desk → Payroll**, choose last month and en
 - **iPhone:** open the app link in **Safari**, tap the **Share** button, then **Add to Home Screen**.
 - **Android:** open the link in **Chrome**, tap the **⋮** menu, then **Install app** (or **Add to Home screen**).
 
-It opens full-screen with the **PC HRMS** icon. The first time someone punches in, the phone asks to share location. They must tap **Allow**.
+It opens full-screen with the **HRMS** icon. The first time someone punches in, the phone asks to share location. They must tap **Allow**.
 
 ---
 

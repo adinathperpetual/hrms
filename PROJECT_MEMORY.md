@@ -163,3 +163,13 @@ Conventions:
 - Owner functions: `list_packages`, `save_package`, `delete_package` (refused while a company uses it); `create_company` and `update_company` take `p_package_id`; `update_company`'s `p_features` REPLACES the one-off switches (`{}` = follow the package). `list_companies` adds package, overrides, effective limit and the price this period.
 - App: owner screen (`#/owner`) has Companies and Packages tabs (`src/pages/owner/Companies.jsx`, `Packages.jsx`).
 - Adding a new feature later: add its key to `feature_list()` in the database (default `false` so no package gets it by surprise) and to `FEATURES` in `src/lib/features.js`; hide its page/button with `hasFeature`. It then shows as a tick on every package and a switch on every company; tick it in the packages that should include it.
+
+## Attendance rules, KYC, audit log, billing, sign-in by email (12 Dec 2026, branch `attendance-saas`)
+- Migrations `2026-12-12_attendance_rules`, `_kyc_audit`, `_billing`, `_tenant_login` (each with an `_UNDO`). Applied to hrms-development and to live on 12 Dec 2026 (Nikhil: "Put it live"). Live backup from just before: schema `backup_20261212`. Undo: the four `_UNDO` files in reverse order (tenant_login, billing, kyc_audit, attendance_rules), then revert commit 2f7f367 on main.
+- Work mode on each punch (office / wfh / client_visit). Office punches: GPS circle, plus a soft `ip_mismatch` flag when `settings.allowed_office_ips` is set. WFH and client visits skip the office checks, need a note, and wait for a decision.
+- `settings.saturday_rule` (empty = old short-Saturday behaviour). Hours: below half-day = Absent, below full day = Half day, else Present.
+- One request table `attendance_regularizations`; HR or the person's manager decides Present / Half day / Absent, which overrides the day.
+- Manager = role `manager`; direct reports via `employees.reports_to`. Managers get `my_team()` and the My team page, never salary or KYC.
+- `audit_logs` (attendance, request, leave, salary and billing decisions). Billing: `companies.subscription_status`, trial 14 days for new companies, `saas_invoices` with GST, owner actions Extend trial / Mark paid; expired companies are read-only.
+- Selfie capture, company-link sign-up and self-serve trial sign-up were dropped on Nikhil's word (11 Dec 2026).
+

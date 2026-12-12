@@ -24,10 +24,10 @@ async function sampleLetter(settings, brand, template) {
     'The text starts below the top of the letterhead and stops above its bottom. If it is too close to the letterhead or too far from it, change the space with the sliders.\n\n' +
     'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.\n\n'.repeat(6);
   return letterPdf({
-    company: { name: settings.company_name || 'Perpetual Capital', address: settings.company_address || '' }, brand,
+    company: { name: settings.company_name || 'Company name', address: settings.company_address || '' }, brand,
     head: companyHead({ ...settings, letterhead: template }, 'letter'),
     letter: { title: 'Sample letter', refNo: 'SAMPLE/001', date: todayIST(), subject: 'Letterhead preview', body,
-      to: { full_name: 'Employee name', designation: 'Designation', department: 'Department', emp_code: 'PC000' }, signatory: { name: 'HR team', designation: 'HR' } },
+      to: { full_name: 'Employee name', designation: 'Designation', department: 'Department', emp_code: 'E000' }, signatory: { name: 'HR team', designation: 'HR' } },
   });
 }
 

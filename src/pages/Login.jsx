@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { UserRound, ShieldCheck, MailCheck, ArrowRight } from 'lucide-react';
 import Logo from '../components/Logo.jsx';
 import { useBrand } from '../components/Brand.jsx';
 import { Segmented, TextInput } from '../components/ui.jsx';
-import { api, IS_DEMO, friendlyError } from '../data/api.js';
+import { api, IS_DEMO, friendlyError, rememberCompany, companyCode } from '../data/api.js';
 import { useToast } from '../components/Toast.jsx';
 import { isEmail } from '../lib/validate.js';
 
@@ -33,12 +33,25 @@ export default function Login({ onStartReset }) {
   const [err, setErr] = useState({});
   const [sent, setSent] = useState(null);
 
+  // Each time the sign-in page opens (also after signing out), ask again which name and
+  // logo to show: the company's own only if its package includes the own sign-in page,
+  // otherwise the HRMS product's.
+  useEffect(() => { brand.reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per visit
   const switchMode = (m) => { setMode(m); setErr({}); setSent(null); };
+  // Find the company from the work email, so its name and logo show before signing in.
+  // A ?c=company link still works when the email belongs to no single company.
+  const findCompany = async () => {
+    if (!isEmail(email)) return;
+    try {
+      const b = await api.brandingForEmail(email);
+      if (b?.code && b.code !== companyCode()) { rememberCompany(b.code); brand.setBrand(b); }
+    } catch { /* the sign-in itself still works */ }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
     const er = {};
-    if (!isEmail(email)) er.email = 'Enter your work email, e.g. name@perpetualcapital.in';
+    if (!isEmail(email)) er.email = 'Enter your work email, e.g. name@yourcompany.com';
     if (mode !== 'forgot' && !pw) er.pw = 'Enter your password.';
     if (mode === 'first' && pw.length < 8) er.pw = 'Use at least 8 characters.';
     if (mode === 'first' && pw !== pw2) er.pw2 = 'The two passwords don’t match.';
@@ -46,6 +59,7 @@ export default function Login({ onStartReset }) {
     if (Object.keys(er).length) return;
     setBusy(true);
     try {
+      await findCompany();
       if (mode === 'signin') await api.signIn(email, pw);
       if (mode === 'first') {
         const r = await api.signUp(email, pw);
@@ -93,7 +107,7 @@ export default function Login({ onStartReset }) {
               </motion.div>
             ) : (
               <motion.form key={mode} onSubmit={submit} noValidate initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }} className="space-y-4">
-                <TextInput label="Work email" name="email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} error={err.email} placeholder="name@perpetualcapital.in" />
+                <TextInput label="Work email" name="email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={findCompany} error={err.email} placeholder="name@yourcompany.com" />
                 {mode !== 'forgot' && (
                   <TextInput label={mode === 'first' ? 'Choose a password' : 'Password'} name="password" type="password" autoComplete={mode === 'first' ? 'new-password' : 'current-password'} value={pw} onChange={(e) => setPw(e.target.value)} error={err.pw} hint={mode === 'first' ? 'At least 8 characters.' : undefined} />
                 )}

@@ -1,5 +1,5 @@
 -- =====================================================================
---  Perpetual Capital HRMS — database schema for Supabase (Postgres 15+)
+--  HRMS — database schema for Supabase (Postgres 15+)
 --  Paste this whole file into Supabase → SQL Editor → Run.
 --  It is safe to run again: tables are created only if missing, and
 --  functions, triggers and policies are replaced.
@@ -13,7 +13,7 @@ create extension if not exists pgcrypto;
 
 create table if not exists public.settings (
   id              int primary key default 1 check (id = 1),
-  company_name    text not null default 'Perpetual Capital',
+  company_name    text not null default '',
   company_address text not null default '',
   hr_email        text not null default '',
   leave_per_month numeric(4,2) not null default 1.5 check (leave_per_month >= 0),
@@ -253,7 +253,7 @@ language plpgsql security definer set search_path = public as $$
 begin
   if new.email is null or not exists (
        select 1 from public.employees where lower(email) = lower(new.email) and active) then
-    raise exception 'EMAIL_NOT_REGISTERED: % is not in the Perpetual Capital HRMS employee list. Ask HR to add you first.', new.email;
+    raise exception 'EMAIL_NOT_REGISTERED: % is not in the employee list. Ask HR to add you first.', new.email;
   end if;
   return new;
 end $$;
@@ -389,8 +389,8 @@ revoke execute on function public.employee_link_login() from public, anon, authe
 -- ---------------------------------------------------------------------
 --  Branding: app name and logo, editable by HR in Settings → Branding
 -- ---------------------------------------------------------------------
-alter table public.settings add column if not exists app_name  text not null default 'Perpetual Capital HRMS';
-alter table public.settings add column if not exists logo_data text not null default '';   -- PNG data URL, '' = default "PC" mark
+alter table public.settings add column if not exists app_name  text not null default 'HRMS';
+alter table public.settings add column if not exists logo_data text not null default '';   -- PNG data URL, '' = default mark
 alter table public.settings drop constraint if exists settings_brand_chk;
 alter table public.settings add constraint settings_brand_chk
   check (length(btrim(app_name)) between 2 and 60 and length(logo_data) <= 400000 and (logo_data = '' or logo_data like 'data:image/%'));
@@ -419,7 +419,7 @@ alter table public.settings add column if not exists company_email    text   not
 alter table public.settings add column if not exists website          text   not null default '';
 alter table public.settings add column if not exists letterhead_fields text[] not null default '{name,tagline,cin,gstin,phone,email,website,address}';
 alter table public.settings add column if not exists payslip_fields    text[] not null default '{name,cin,gstin}';
-alter table public.settings add column if not exists onboarding_subject text not null default 'Welcome to Perpetual Capital';
+alter table public.settings add column if not exists onboarding_subject text not null default 'Welcome aboard';
 alter table public.settings add column if not exists onboarding_body    text not null default '';
 
 create table if not exists public.work_modes (

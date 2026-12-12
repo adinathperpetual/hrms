@@ -56,7 +56,7 @@ const EMP_MAP = [
   ['Designation', 'designation'], ['Monthly salary', 'monthly_salary'], ['Opening paid leave', 'opening_leave'], ['Role', 'role'], ['Active', 'active'],
 ];
 export function employeeTemplate() {
-  const ex = { 'Employee ID': 'PC014', 'Full name': 'Riya Sharma', 'Work email': 'riya.sharma@perpetualinv.com', Mobile: '9876543210', 'Date of birth': '1996-05-14', 'Joining date': '2026-12-01', Aadhaar: '123412341234', PAN: 'ABCDE1234F', Address: 'Andheri West, Mumbai', Department: 'Research', Designation: 'Research Associate', 'Monthly salary': 45000, 'Opening paid leave': 0, Role: 'Employee', Active: 'Yes' };
+  const ex = { 'Employee ID': 'E014', 'Full name': 'Riya Sharma', 'Work email': 'riya.sharma@yourcompany.com', Mobile: '9876543210', 'Date of birth': '1996-05-14', 'Joining date': '2026-12-01', Aadhaar: '123412341234', PAN: 'ABCDE1234F', Address: 'Andheri West, Mumbai', Department: 'Research', Designation: 'Research Associate', 'Monthly salary': 45000, 'Opening paid leave': 0, Role: 'Employee', Active: 'Yes' };
   return sheetWithNotes([ex],
     ['Employee import template', '', 'One employee per row. Keep the column headings as they are.', 'Required: Employee ID, Full name, Work email, Joining date, Monthly salary.',
       'Work email: the email they will sign in with.', 'Dates: YYYY-MM-DD or DD-MM-YYYY. Mobile: 10 digits. Aadhaar: 12 digits. PAN: ABCDE1234F.',
@@ -112,11 +112,11 @@ export function toTime(v) {
 }
 export function attendanceTemplate() {
   return sheetWithNotes(
-    [{ 'Employee ID': 'PC002', Date: '2026-11-02', Status: 'Present', 'Punch in': '10:02', 'Punch out': '19:05', Remarks: '' },
-      { 'Employee ID': 'PC002', Date: '2026-11-03', Status: 'Paid leave', 'Punch in': '', 'Punch out': '', Remarks: 'Family function' },
-      { 'Employee ID': 'PC002', Date: '2026-11-04', Status: 'Half day', 'Punch in': '10:00', 'Punch out': '14:10', Remarks: '' }],
+    [{ 'Employee ID': 'E002', Date: '2026-11-02', Status: 'Present', 'Punch in': '10:02', 'Punch out': '19:05', Remarks: '' },
+      { 'Employee ID': 'E002', Date: '2026-11-03', Status: 'Paid leave', 'Punch in': '', 'Punch out': '', Remarks: 'Family function' },
+      { 'Employee ID': 'E002', Date: '2026-11-04', Status: 'Half day', 'Punch in': '10:00', 'Punch out': '14:10', Remarks: '' }],
     ['Attendance import template', '', 'One row per employee per day. Keep the column headings as they are.',
-      'Employee ID: as in HR desk → Employees (e.g. PC002).', 'Date: YYYY-MM-DD or DD-MM-YYYY.',
+      'Employee ID: as in HR desk → Employees (e.g. E002).', 'Date: YYYY-MM-DD or DD-MM-YYYY.',
       'Status: Present, Half day, Absent, Paid leave, Half day paid leave, Unpaid leave, Half day unpaid leave, Holiday or Week off.',
       'Punch in / Punch out: 24-hour (19:05) or 7:05 pm. Leave blank if not known — the Status is used.',
       'Leave rows become approved leave, so the leave tracker and balances update automatically.',

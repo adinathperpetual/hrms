@@ -5,24 +5,24 @@ set client_min_messages = warning;
 -- Freeze "today" so the numbers below are stable.
 create or replace function public.today_ist() returns date language sql stable as $$ select date '2026-12-03' $$;
 
-update settings set go_live_date = '2026-04-01', leave_per_month = 1.5, week_offs = '{0}', company_name = 'Perpetual Capital',
+update settings set go_live_date = '2026-04-01', leave_per_month = 1.5, week_offs = '{0}', company_name = 'Acme Traders',
        office_start = '23:59:59' where id = 1;   -- nobody is late in the main tests
 insert into holidays values ('2026-12-25', 'Christmas') on conflict do nothing;
 insert into office_locations (name, lat, lng, radius_m) values ('Head Office', 19.0760, 72.8777, 150);
 insert into employees (emp_code, full_name, email, joining_date, role, opening_leave, monthly_salary, dob, aadhaar, pan, mobile)
-values ('PC001', 'Hema Rao',   'HR@pc.test', '2025-01-10', 'hr', 2, 90000, '1990-12-12', '123412341234', 'ABCDE1234F', '9876543210'),
-       ('PC002', 'Arjun Mehta','a@pc.test', '2026-06-10', 'employee', 0, 60000, null, null, null, null),
-       ('PC003', 'Bina Shah',  'b@pc.test', '2026-06-20', 'employee', 0, 45000, null, null, null, null);
+values ('E001', 'Hema Rao',   'HR@acme.test', '2025-01-10', 'hr', 2, 90000, '1990-12-12', '123412341234', 'ABCDE1234F', '9876543210'),
+       ('E002', 'Arjun Mehta','a@acme.test', '2026-06-10', 'employee', 0, 60000, null, null, null, null),
+       ('E003', 'Bina Shah',  'b@acme.test', '2026-06-20', 'employee', 0, 45000, null, null, null, null);
 
 -- Validation constraints
 do $$ begin
-  begin insert into employees (emp_code, full_name, email, joining_date, pan) values ('X1','x','x@pc.test','2026-01-01','abcde1234f');
+  begin insert into employees (emp_code, full_name, email, joining_date, pan) values ('X1','x','x@acme.test','2026-01-01','abcde1234f');
         raise exception 'FAIL: bad PAN accepted';
   exception when check_violation then null; end;
-  begin insert into employees (emp_code, full_name, email, joining_date, aadhaar) values ('X2','x','x2@pc.test','2026-01-01','12345');
+  begin insert into employees (emp_code, full_name, email, joining_date, aadhaar) values ('X2','x','x2@acme.test','2026-01-01','12345');
         raise exception 'FAIL: bad Aadhaar accepted';
   exception when check_violation then null; end;
-  begin insert into employees (emp_code, full_name, email, joining_date, mobile) values ('X3','x','x3@pc.test','2026-01-01','98765');
+  begin insert into employees (emp_code, full_name, email, joining_date, mobile) values ('X3','x','x3@acme.test','2026-01-01','98765');
         raise exception 'FAIL: bad mobile accepted';
   exception when check_violation then null; end;
 end $$;
@@ -34,12 +34,12 @@ do $$ begin
   exception when others then if sqlerrm not like 'EMAIL_NOT_REGISTERED%' then raise; end if; end;
 end $$;
 insert into auth.users (id, email) values
-  ('00000000-0000-0000-0000-0000000000a1', 'hr@pc.test'),
-  ('00000000-0000-0000-0000-0000000000a2', 'A@PC.TEST'),
-  ('00000000-0000-0000-0000-0000000000a3', 'b@pc.test');
+  ('00000000-0000-0000-0000-0000000000a1', 'hr@acme.test'),
+  ('00000000-0000-0000-0000-0000000000a2', 'A@ACME.TEST'),
+  ('00000000-0000-0000-0000-0000000000a3', 'b@acme.test');
 do $$ begin
   assert (select count(*) from employees where user_id is not null) = 3, 'FAIL: logins not linked';
-  assert (select email from employees where emp_code = 'PC001') = 'hr@pc.test', 'FAIL: email not normalised';
+  assert (select email from employees where emp_code = 'E001') = 'hr@acme.test', 'FAIL: email not normalised';
 end $$;
 select 'ok: sign-up guard and auto-link' as test;
 
@@ -55,11 +55,11 @@ select 'ok: working_days' as test;
 
 -- leave_balance (as service role / no user): accrual rules
 do $$ declare b json; begin
-  b := leave_balance((select id from employees where emp_code = 'PC001'));   -- joined before go-live: Apr–Dec = 9 × 1.5 + 2 opening
+  b := leave_balance((select id from employees where emp_code = 'E001'));   -- joined before go-live: Apr–Dec = 9 × 1.5 + 2 opening
   assert (b->>'earned')::numeric = 15.5, 'FAIL: HR earned ' || b::text;
-  b := leave_balance((select id from employees where emp_code = 'PC002'));   -- joined 10 Jun: Jun–Dec = 7 × 1.5
+  b := leave_balance((select id from employees where emp_code = 'E002'));   -- joined 10 Jun: Jun–Dec = 7 × 1.5
   assert (b->>'earned')::numeric = 10.5, 'FAIL: A earned ' || b::text;
-  b := leave_balance((select id from employees where emp_code = 'PC003'));   -- joined 20 Jun: Jul–Dec = 6 × 1.5
+  b := leave_balance((select id from employees where emp_code = 'E003'));   -- joined 20 Jun: Jul–Dec = 6 × 1.5
   assert (b->>'earned')::numeric = 9, 'FAIL: B earned ' || b::text;
 end $$;
 select 'ok: leave accrual (15th rule, go-live, opening balance)' as test;
@@ -113,7 +113,7 @@ commit;
 select 'ok: employee RLS, punch geofence, apply_leave rules' as test;
 
 -- ---------- as employee B ----------
-select set_config('test.a_id', id::text, false) from employees where emp_code = 'PC002' \g /dev/null
+select set_config('test.a_id', id::text, false) from employees where emp_code = 'E002' \g /dev/null
 begin;
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
@@ -137,12 +137,12 @@ do $$ declare r leave_requests; begin
   assert (select count(*) from employees) = 3, 'FAIL: HR cannot see everyone';
   r := decide_leave((select min(id) from leave_requests), true);
   assert r.status = 'approved', 'FAIL: approve';
-  assert (leave_balance((select id from employees where emp_code='PC002'))->>'taken')::numeric = 5, 'FAIL: taken after approval';
-  begin insert into attendance (employee_id, work_date, override_status) values ((select id from employees where emp_code='PC003'), '2026-12-02', 'present');
+  assert (leave_balance((select id from employees where emp_code='E002'))->>'taken')::numeric = 5, 'FAIL: taken after approval';
+  begin insert into attendance (employee_id, work_date, override_status) values ((select id from employees where emp_code='E003'), '2026-12-02', 'present');
         raise exception 'FAIL: correction without reason';
   exception when check_violation then null; end;
   insert into attendance (employee_id, work_date, override_status, override_reason, override_by, override_at)
-  values ((select id from employees where emp_code='PC003'), '2026-12-02', 'present', 'Client visit — confirmed by manager', auth.uid(), now());
+  values ((select id from employees where emp_code='E003'), '2026-12-02', 'present', 'Client visit — confirmed by manager', auth.uid(), now());
   update settings set half_day_hours = 4.5;
 end $$;
 commit;
@@ -194,9 +194,9 @@ do $$ declare r json; begin
 end $$;
 commit;
 -- give B three earlier late marks this month, then try again as a fresh day
-delete from attendance where employee_id = (select id from employees where emp_code = 'PC003') and work_date = '2026-12-10';
+delete from attendance where employee_id = (select id from employees where emp_code = 'E003') and work_date = '2026-12-10';
 insert into attendance (employee_id, work_date, in_time, out_time, late_minutes)
-select id, d, now(), now(), 20 from employees, (values (date '2026-12-07'), (date '2026-12-08'), (date '2026-12-09')) v(d) where emp_code = 'PC003';
+select id, d, now(), now(), 20 from employees, (values (date '2026-12-07'), (date '2026-12-08'), (date '2026-12-09')) v(d) where emp_code = 'E003';
 begin;
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
@@ -244,17 +244,17 @@ select 'ok: late marks — buffer, 3 a month, reason, HR decision; documents HR-
 create or replace function public.today_ist() returns date language sql stable as $$ select date '2026-12-12' $$;
 insert into work_modes (name, needs_approval) values ('Client visit', true);
 -- A worked on 8 Dec although approved leave covered 7–11 Dec: that day is not taken from the balance
-insert into attendance (employee_id, work_date, in_time, out_time) select id, '2026-12-08', now(), now() from employees where emp_code = 'PC002';
+insert into attendance (employee_id, work_date, in_time, out_time) select id, '2026-12-08', now(), now() from employees where emp_code = 'E002';
 update settings set office_start = ((now() at time zone 'Asia/Kolkata') - interval '30 minutes')::time;
 begin;
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 do $$ declare r json; reg regularisations; pc profile_change_requests; begin
-  assert (leave_balance((select id from employees where emp_code = 'PC002'))->>'taken')::numeric = 4, 'FAIL: worked-on-leave day still counted';
+  assert (leave_balance((select id from employees where emp_code = 'E002'))->>'taken')::numeric = 4, 'FAIL: worked-on-leave day still counted';
   reg := decide_regularisation((select id from regularisations where status = 'pending'), true);
   assert (select regularised and out_time is not null from attendance where employee_id = reg.employee_id and work_date = '2026-12-02'), 'FAIL: regularisation not applied';
   pc := decide_profile_change((select id from profile_change_requests where status = 'pending'), true, null);
-  assert (select mobile from employees where emp_code = 'PC002') = '9123456780', 'FAIL: profile change not applied';
+  assert (select mobile from employees where emp_code = 'E002') = '9123456780', 'FAIL: profile change not applied';
   assert (select count(*) from notifications where employee_id = pc.employee_id) = 2, 'FAIL: notifications';
   r := punch(null, null, 0, null, (select id from work_modes limit 1), 'Visiting ABC Ltd');   -- no GPS needed
   assert r->>'mode_status' = 'pending' and (r->>'late_minutes')::int between 29 and 31, 'FAIL: mode punch ' || r::text;
@@ -298,8 +298,8 @@ set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 do $$ begin
   insert into letterheads (template, file_name) values ('{"version":1,"kind":"docx"}', 'Letterhead.docx');
-  insert into salary_adjustments (employee_id, month, travel_expense) select id, '2026-11-01', 2400 from employees where emp_code = 'PC002';
-  assert (select travel_expense from salary_adjustments where month = '2026-11-01' and employee_id = (select id from employees where emp_code = 'PC002')) = 2400, 'FAIL: travel expense';
+  insert into salary_adjustments (employee_id, month, travel_expense) select id, '2026-11-01', 2400 from employees where emp_code = 'E002';
+  assert (select travel_expense from salary_adjustments where month = '2026-11-01' and employee_id = (select id from employees where emp_code = 'E002')) = 2400, 'FAIL: travel expense';
 end $$;
 commit;
 begin;

@@ -36,7 +36,7 @@ export default function Documents() {
   const type = letterType(typeId);
   const people = (emps.data || []).filter((e) => e.active || e.id === empId);
   const emp = people.find((e) => e.id === empId);
-  const company = { name: settings.company_name || 'Perpetual Capital', address: settings.company_address || '' };
+  const company = { name: settings.company_name || '', address: settings.company_address || '' };
 
   // Defaults when the type or employee changes
   useEffect(() => { if (emp) setSign({ name: emp.full_name, designation: emp.designation || '' }); }, [empId]); // eslint-disable-line react-hooks/exhaustive-deps

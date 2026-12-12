@@ -70,9 +70,15 @@ export function getFreshPosition(recent) {
 
 export function vibrate(pattern = 30) { try { navigator.vibrate?.(pattern); } catch { /* not supported */ } }
 
-const THEME_KEY = 'pc-hrms-theme';
+// Light / dark look. DARK is the default (Nikhil, Dec 2026). The choice is saved only when
+// someone picks Light, Dark or Auto themselves in Profile → Appearance. It uses a new key, so
+// every device starts on dark once, even if the older version had saved "Auto" automatically.
+const THEME_KEY = 'hrms-theme-choice';
+export const DEFAULT_THEME = 'dark';
 export function useTheme() {
-  const [theme, setTheme] = useState(() => { try { return localStorage.getItem(THEME_KEY) || 'system'; } catch { return 'system'; } });
+  const [theme, setThemeState] = useState(() => { try { return localStorage.getItem(THEME_KEY) || DEFAULT_THEME; } catch { return DEFAULT_THEME; } });
+  // Saved only here, when the person picks a look themselves.
+  const setTheme = (t) => { setThemeState(t); try { localStorage.setItem(THEME_KEY, t); } catch { /* ignore */ } };
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
@@ -81,7 +87,6 @@ export function useTheme() {
       document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#090E1A' : '#15233F');
     };
     apply();
-    try { localStorage.setItem(THEME_KEY, theme); } catch { /* ignore */ }
     mq.addEventListener('change', apply);
     return () => mq.removeEventListener('change', apply);
   }, [theme]);

@@ -35,7 +35,7 @@ export default function AttendanceCalendar({ days, today, onPick }) {
             <motion.button key={d.date} type="button" onClick={() => onPick?.(d)}
               initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.008, duration: 0.2 }}
               className={`relative aspect-square min-h-[44px] rounded-xl flex flex-col items-center justify-center text-[14px] sm:text-[15px] font-semibold num transition-transform hover:scale-[1.04] ${isToday ? 'ring-2 ring-cobalt ring-offset-2 ring-offset-surface' : ''} ${d.flagged ? 'ring-2 ring-absent ring-inset' : ''}`}
-              style={filled ? { background: muted ? 'rgb(var(--line) / 0.55)' : s.color + (d.status === 'present' || d.status === 'missed_punch' ? '' : 'E6'), color: muted ? 'rgb(var(--muted))' : '#fff' } : { background: 'rgb(var(--surface-2))', color: 'rgb(var(--muted))' }}
+              style={filled ? { background: muted ? 'rgb(var(--line) / 0.55)' : s.color + (d.status === 'present' ? '' : 'E6'), color: muted ? 'rgb(var(--muted))' : '#fff' } : { background: 'rgb(var(--surface-2))', color: 'rgb(var(--muted))' }}
               aria-label={`${fmtDate(d.date)}: ${s?.label || 'No record'}`}>
               {Number(d.date.slice(8))}
               {d.status.startsWith('half') && <span className="absolute bottom-1 text-[9px] font-bold opacity-90">½</span>}

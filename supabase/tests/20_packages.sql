@@ -8,7 +8,7 @@ begin if not coalesce(c, false) then raise exception 'FAIL: %', msg; end if; rai
 
 -- every existing company got the Standard package, with all features on
 select pg_temp.ok((select count(*) from companies where package_id is null) = 0, 'every company has a package');
-select pg_temp.ok((select bool_and(v::boolean) from companies c, jsonb_each_text(company_features(c.id)) e(k, v)), 'Standard keeps every feature on');
+select pg_temp.ok((select bool_and(v::boolean) from companies c, jsonb_each_text(company_features(c.id)) e(k, v) where k <> 'own_login_page'), 'Standard keeps every feature on (the own sign-in page is an extra that starts off)');
 
 -- an owner
 insert into platform_admins (email) values ('owner@saas.test');

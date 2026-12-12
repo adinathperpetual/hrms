@@ -12,9 +12,9 @@ mkdirSync(OUT, { recursive: true });
 // Sample upload files for the import screens
 XLSX.writeFile((() => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([{ Date: '2027-01-26', 'Holiday name': 'Republic Day' }, { Date: '15-08-2027', 'Holiday name': 'Independence Day' }, { Date: '2027-02-31', 'Holiday name': 'Bad date' }]), 'Fill this in'); return wb; })(), `${OUT}/holidays.xlsx`);
 XLSX.writeFile((() => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([
-  { 'Employee ID': 'PC201', 'Full name': 'Import One', 'Work email': 'import.one@perpetualinv.com', 'Joining date': '2026-11-02', 'Monthly salary': 40000, Role: 'Employee', Active: 'Yes' },
-  { 'Employee ID': 'PC202', 'Full name': 'Import Two', 'Work email': 'import.two@perpetualinv.com', 'Joining date': '01-12-2026', 'Monthly salary': '52,000', PAN: 'abcde1234f' },
-  { 'Employee ID': 'PC203', 'Full name': '', 'Work email': 'bad-email', 'Joining date': '', 'Monthly salary': '' },
+  { 'Employee ID': 'E201', 'Full name': 'Import One', 'Work email': 'import.one@acme.example', 'Joining date': '2026-11-02', 'Monthly salary': 40000, Role: 'Employee', Active: 'Yes' },
+  { 'Employee ID': 'E202', 'Full name': 'Import Two', 'Work email': 'import.two@acme.example', 'Joining date': '01-12-2026', 'Monthly salary': '52,000', PAN: 'abcde1234f' },
+  { 'Employee ID': 'E203', 'Full name': '', 'Work email': 'bad-email', 'Joining date': '', 'Monthly salary': '' },
 ]), 'Fill this in'); return wb; })(), `${OUT}/employees.xlsx`);
 const problems = [];
 
@@ -53,7 +53,7 @@ async function run(width, height, label, dark = false) {
   await page.getByRole('tab', { name: 'First time' }).click();
   await shot('02-login-first-time');
   await page.getByRole('tab', { name: 'Forgot password' }).click();
-  await page.fill('#email', 'arjun@perpetualcapital.in');
+  await page.fill('#email', 'arjun@acme.example');
   await page.getByRole('button', { name: /Send reset link/ }).click();
   await page.getByRole('heading', { name: 'Check your email' }).waitFor();
   await shot('02b-reset-sent');
@@ -117,7 +117,7 @@ async function run(width, height, label, dark = false) {
   await go('/hr/employees', '14-hr-employees');
   await page.getByRole('button', { name: 'Add employee' }).first().click();
   await page.waitForSelector('role=dialog');
-  await page.fill('#emp_code', 'PC099'); await page.fill('#full_name', 'Test Person'); await page.fill('#email', 'test.person@perpetualcapital.in');
+  await page.fill('#emp_code', 'E099'); await page.fill('#full_name', 'Test Person'); await page.fill('#email', 'test.person@acme.example');
   await page.fill('#aadhaar', '1234'); await page.fill('#pan', 'ABC'); await page.fill('#monthly_salary', '40000');
   await page.locator('button[form=emp-form]').click();
   await page.waitForSelector('text=Aadhaar must be exactly 12 digits');
@@ -176,7 +176,7 @@ async function run(width, height, label, dark = false) {
 
   await go('/hr/documents', '21b-hr-documents');
   await page.getByRole('button', { name: 'Promotion Letter' }).click();
-  await page.selectOption('#doc-emp', { label: 'Arjun Mehta (PC002)' });
+  await page.selectOption('#doc-emp', { label: 'Arjun Mehta (E002)' });
   await page.fill('#new_designation', 'Senior Research Analyst');
   await page.fill('#effective_date', '2027-01-01');
   await page.getByRole('button', { name: 'Preview' }).click();

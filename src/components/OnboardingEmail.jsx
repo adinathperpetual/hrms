@@ -13,7 +13,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 export const appLink = () => window.location.origin + window.location.pathname;
 
 function fill(t, e, settings) {
-  const company = settings.legal_name || settings.company_name || 'Perpetual Capital';
+  const company = settings.legal_name || settings.company_name || '';
   const map = { first_name: e.full_name.split(' ')[0], name: e.full_name, employee_id: e.emp_code, email: e.email, joining_date: fmtDate(e.joining_date), designation: e.designation || 'a member of our team', company, app_link: appLink() };
   return String(t || '').replace(/\{(\w+)\}/g, (m, k) => map[k] ?? m);
 }

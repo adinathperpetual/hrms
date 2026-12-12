@@ -25,7 +25,7 @@ export default function ResetPassword({ initial, onExit }) {
 
   const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); } };
 
-  const sendCode = (e) => { e?.preventDefault(); if (!isEmail(email)) return setErr('Enter your work email, e.g. name@perpetualinv.com'); run(async () => { await api.sendReset(email); setStep('sent'); }); };
+  const sendCode = (e) => { e?.preventDefault(); if (!isEmail(email)) return setErr('Enter your work email, e.g. name@yourcompany.com'); run(async () => { await api.sendReset(email); setStep('sent'); }); };
   const save = (e) => {
     e.preventDefault();
     if (pw.length < 8) return setErr('Use at least 8 characters.');

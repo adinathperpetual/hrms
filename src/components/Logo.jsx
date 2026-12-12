@@ -1,14 +1,11 @@
 import { useBrand, splitName } from './Brand.jsx';
 
-/** Default "PC" monogram in a rounded square. */
+/** Default mark (a tick) in a rounded square, used until a company uploads its own logo. */
 export function DefaultMark({ size = 36, className = '' }) {
   return (
     <svg width={size} height={size} viewBox="0 0 512 512" className={className} aria-hidden="true">
       <rect width="512" height="512" rx="116" fill="#15233F" />
-      <g transform="translate(256 256) scale(0.74) translate(-286 -256)" fill="none" strokeWidth="40">
-        <path d="M103 362 V170 H190 a52 52 0 0 1 0 104 H103" stroke="#FFFFFF" strokeLinejoin="round" />
-        <path d="M444.8 195.2 A86 86 0 1 0 444.8 316.8" stroke="#8FB0F7" strokeLinecap="round" />
-      </g>
+      <path d="M150 268 L226 344 L366 184" fill="none" stroke="#FFFFFF" strokeWidth="48" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

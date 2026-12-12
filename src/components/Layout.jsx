@@ -1,7 +1,8 @@
 import { NavLink, useOutlet, useLocation } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Home, CalendarDays, Plane, Wallet, UserRound, Sun, Users, Grid3x3, CheckSquare, Banknote, Settings, Briefcase, LogOut, FileText, BookOpen, Building2 } from 'lucide-react';
+import { Home, CalendarDays, Plane, Wallet, UserRound, Sun, Users, Grid3x3, CheckSquare, Banknote, Settings, Briefcase, LogOut, FileText, BookOpen, Building2, UsersRound } from 'lucide-react';
 import Logo from './Logo.jsx';
+import NotificationBell from './NotificationBell.jsx';
 import { Avatar } from './ui.jsx';
 import { useApp } from './AppContext.jsx';
 import { IS_DEMO } from '../data/api.js';
@@ -12,6 +13,8 @@ import { pageAllowed } from '../lib/features.js';
 const allowed = (features, list) => list.filter((n) => pageAllowed(features, n.to));
 // Shown only to the HRMS owner: customer companies and the packages they are on.
 const OWNER_LINK = { to: '/owner', label: 'Companies and packages', short: 'Companies', icon: Building2 };
+// Shown only to managers: approvals for the people who report to them.
+const TEAM_LINK = { to: '/team', label: 'My team', short: 'Team', icon: UsersRound };
 
 export const ME_NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -55,7 +58,7 @@ function Sidebar({ me, pending, onSignOut }) {
     <aside className="hidden lg:flex fixed inset-y-0 left-0 w-[264px] flex-col bg-navy text-white z-30">
       <NavLink to="/" className="block px-5 pt-6 pb-5 rounded-xl" aria-label="Home" title="Go to Home"><Logo light size={36} /></NavLink>
       <nav className="flex-1 overflow-y-auto px-3 pb-4 sidebar-scroll" aria-label="Main">
-        <div className="space-y-0.5">{allowed(features, ME_NAV).map((n) => <SideLink key={n.to} item={n} />)}</div>
+        <div className="space-y-0.5">{allowed(features, ME_NAV).map((n) => <SideLink key={n.to} item={n} />)}{me?.role === 'manager' && <SideLink item={TEAM_LINK} />}</div>
         {isHr && (
           <>
             <div className="mt-6 mb-2 px-3 text-[13px] text-white/40 font-medium">HR desk</div>
@@ -76,6 +79,7 @@ function Sidebar({ me, pending, onSignOut }) {
             <div className="text-sm font-semibold truncate">{me?.full_name}</div>
             <div className="text-xs text-white/50 truncate">{isHr ? roleLabel(me?.role) : me?.designation}</div>
           </div>
+          <NotificationBell light />
           <button onClick={onSignOut} className="btn-icon !text-white/60 hover:!text-white hover:!bg-white/10" aria-label="Sign out" title="Sign out"><LogOut className="w-[18px] h-[18px]" /></button>
         </div>
       </div>
@@ -89,7 +93,7 @@ function TabBar({ me }) {
   const byPath = (to) => ME_NAV.find((n) => n.to === to);
   const tabs = allowed(features, isHr
     ? [byPath('/'), { to: '/hr', label: 'HR desk', icon: Briefcase, match: '/hr' }, byPath('/leave'), byPath('/payslips'), byPath('/profile')]
-    : ME_NAV.filter((n) => !n.hideTab));
+    : [...ME_NAV.filter((n) => !n.hideTab), ...(me?.role === 'manager' ? [TEAM_LINK] : [])]);
   const { pathname } = useLocation();
   return (
     <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-surface/90 dark:bg-surface/90 backdrop-blur-xl border-t border-line/80 safe-bottom" aria-label="Main">
@@ -143,7 +147,10 @@ export default function Layout({ onSignOut, pending }) {
       <header className="lg:hidden sticky top-0 z-30 bg-bg/85 backdrop-blur-xl safe-top">
         <div className="flex items-center justify-between h-14 px-4 sm:px-6">
           <NavLink to="/" className="min-w-0 flex rounded-xl" aria-label="Home" title="Go to Home"><Logo size={30} className="[&>span:last-child]:text-[16px]" /></NavLink>
-          <NavLink to="/profile" aria-label="My profile"><Avatar name={me?.full_name} size={34} /></NavLink>
+          <div className="flex items-center gap-1.5">
+            <NotificationBell />
+            <NavLink to="/profile" aria-label="My profile"><Avatar name={me?.full_name} size={34} /></NavLink>
+          </div>
         </div>
       </header>
       {IS_DEMO && (

@@ -4,7 +4,7 @@
 -- What this does, in plain words:
 --   * A new "companies" list. Every record (staff, attendance, leave,
 --     payslips, files, settings, ...) now belongs to one company.
---   * Everything that already exists is stamped as Perpetual Capital.
+--   * Everything that already exists is stamped as the first (default) company.
 --   * A locked rule on every table: a signed-in person only ever sees and
 --     changes rows of their own company, even HR and admins.
 --   * Each company has its own settings, holidays, offices, work modes,
@@ -37,9 +37,9 @@ create table if not exists public.platform_admins (
 alter table public.platform_admins enable row level security;  -- no rules = nobody reads it directly
 revoke all on public.platform_admins from anon, authenticated;
 
--- The existing data all belongs to Perpetual Capital.
+-- The existing data all belongs to the first (default) company.
 insert into public.companies (name, code, is_default)
-select coalesce((select nullif(btrim(company_name), '') from public.settings where id = 1), 'Perpetual Capital'), 'perpetual', true
+select coalesce((select nullif(btrim(company_name), '') from public.settings where id = 1), 'My Company'), 'main', true
 where not exists (select 1 from public.companies where is_default);
 
 -- ---------------------------------------------------------------- 2. company column on every table
@@ -434,7 +434,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- Login page branding. With a company code (from the login link) show that company;
--- without one, show the default company (Perpetual Capital), so the current link keeps working.
+-- without one, show the default company, so the current link keeps working.
 drop function if exists public.public_branding();
 create or replace function public.public_branding(p_code text default null) returns json
 language sql stable security definer set search_path = public as $$
@@ -663,7 +663,7 @@ revoke execute on function public.is_platform_admin() from anon;
 -- ---------------------------------------------------------------- 8. stored files
 -- Which company a stored file belongs to. New files are saved under "<company id>/...".
 -- Older files (saved before this change, no company folder) belong to the company whose row points at
--- them, otherwise to the default company (Perpetual Capital) — so nothing has to be moved.
+-- them, otherwise to the default company — so nothing has to be moved.
 create or replace function public.storage_file_company(p_bucket text, p_name text) returns uuid
 language sql stable security definer set search_path = public, storage as $$
   select case
@@ -719,11 +719,11 @@ revoke execute on function public.employee_limit_guard() from public, anon, auth
 -- someone else's tables.
 alter function public.feature_list() set search_path = public;
 
--- ── 11. Server tools keep working for Perpetual Capital ─────────────────────
+-- ── 11. Server tools keep working for the default company ─────────────────────
 -- A new row without a company normally takes the signed-in person's company.
 -- Server tools (the SQL editor, the test suite, a script using the server key)
--- have no signed-in person: their rows go to the main company (Perpetual
--- Capital), as before. A signed-in person with no active company still gets
+-- have no signed-in person: their rows go to the main company (the default
+-- company), as before. A signed-in person with no active company still gets
 -- no company, so the database refuses the row.
 create or replace function public.new_row_company_id() returns uuid
 language sql stable security definer set search_path = public as $$

@@ -1,7 +1,7 @@
 {
-  "name": "Perpetual Capital HRMS",
-  "short_name": "PC HRMS",
-  "description": "Attendance, leave and payslips for Perpetual Capital.",
+  "name": "HRMS",
+  "short_name": "HRMS",
+  "description": "Attendance, leave and payslips.",
   "start_url": "./#/",
   "scope": "./",
   "display": "standalone",

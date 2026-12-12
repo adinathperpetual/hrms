@@ -15,8 +15,8 @@ export const DEMO_HR_ID = 'emp-hema';
 
 export function makeDemoData(today = todayIST()) {
   const goLive = addMonths(monthOf(today), -8) + '-01';
-  const settings = { ...DEFAULT_SETTINGS, company_name: 'Perpetual Capital', company_address: '603, Apex Business Court, Bibwewadi, Pune-411037', hr_email: 'careers@perpetualcapital.in', go_live_date: goLive,
-    legal_name: 'PERPETUAL CAPITAL ADVISORS PVT LTD', tagline: 'Where Insight Meets Investment Success', cin: 'U67190PN2022PTC213551', phone: '+91 90219 87900', company_email: 'support@perpetualinv.com', website: 'perpetualinv.com' };
+  const settings = { ...DEFAULT_SETTINGS, company_name: 'Acme Traders', company_address: '201, Sample Business Park, Andheri East, Mumbai-400069', hr_email: 'hr@acme.example', go_live_date: goLive,
+    legal_name: 'ACME TRADERS PVT LTD', tagline: 'Quality goods, on time', cin: 'U51909MH2015PTC000000', phone: '+91 98200 00000', company_email: 'support@acme.example', website: 'acme.example' };
   const offices = [
     { id: 1, name: 'BKC Head Office', lat: 19.0654, lng: 72.8679, radius_m: 150, active: true },
     { id: 2, name: 'Pune Branch', lat: 18.5362, lng: 73.8939, radius_m: 200, active: true },
@@ -31,20 +31,20 @@ export function makeDemoData(today = todayIST()) {
 
   const mmdd = (offset) => addDays(today, offset).slice(5);
   const people = [
-    [DEMO_HR_ID, 'PC001', 'Hema Rao', 'Human Resources', 'HR Manager', 95000, 'hr', '2023-02-01', `1988-${mmdd(9)}`],
-    [DEMO_EMPLOYEE_ID, 'PC002', 'Arjun Mehta', 'Research', 'Equity Research Analyst', 72000, 'employee', '2024-07-08', '1995-03-18'],
-    ['emp-priya', 'PC003', 'Priya Nair', 'Operations', 'Operations Lead', 68000, 'employee', '2022-11-14', `1992-${mmdd(3)}`],
-    ['emp-rohan', 'PC004', 'Rohan Kulkarni', 'Sales', 'Relationship Manager', 54000, 'employee', '2025-01-06', '1994-08-02'],
-    ['emp-sneha', 'PC005', 'Sneha Iyer', 'Finance', 'Accounts Executive', 42000, 'employee', '2024-03-11', `1997-${mmdd(-6)}`],
-    ['emp-vikram', 'PC006', 'Vikram Singh', 'Research', 'Portfolio Manager', 150000, 'employee', '2021-06-01', '1985-01-29'],
-    ['emp-ananya', 'PC007', 'Ananya Desai', 'Compliance', 'Compliance Officer', 80000, 'employee', '2023-09-18', '1990-06-05'],
-    ['emp-kabir', 'PC008', 'Kabir Shaikh', 'Technology', 'Software Engineer', 88000, 'employee', '2025-05-12', '1998-10-21'],
-    ['emp-meera', 'PC009', 'Meera Joshi', 'Sales', 'Client Associate', 36000, 'employee', addDays(today, -40), '2000-02-14'],
-    ['emp-farhan', 'PC010', 'Farhan Qureshi', 'Operations', 'Back Office Executive', 32000, 'employee', '2024-10-01', '1996-12-09'],
+    [DEMO_HR_ID, 'E001', 'Hema Rao', 'Human Resources', 'HR Manager', 95000, 'hr', '2023-02-01', `1988-${mmdd(9)}`],
+    [DEMO_EMPLOYEE_ID, 'E002', 'Arjun Mehta', 'Research', 'Equity Research Analyst', 72000, 'employee', '2024-07-08', '1995-03-18'],
+    ['emp-priya', 'E003', 'Priya Nair', 'Operations', 'Operations Lead', 68000, 'employee', '2022-11-14', `1992-${mmdd(3)}`],
+    ['emp-rohan', 'E004', 'Rohan Kulkarni', 'Sales', 'Relationship Manager', 54000, 'employee', '2025-01-06', '1994-08-02'],
+    ['emp-sneha', 'E005', 'Sneha Iyer', 'Finance', 'Accounts Executive', 42000, 'employee', '2024-03-11', `1997-${mmdd(-6)}`],
+    ['emp-vikram', 'E006', 'Vikram Singh', 'Research', 'Portfolio Manager', 150000, 'employee', '2021-06-01', '1985-01-29'],
+    ['emp-ananya', 'E007', 'Ananya Desai', 'Compliance', 'Compliance Officer', 80000, 'employee', '2023-09-18', '1990-06-05'],
+    ['emp-kabir', 'E008', 'Kabir Shaikh', 'Technology', 'Software Engineer', 88000, 'employee', '2025-05-12', '1998-10-21'],
+    ['emp-meera', 'E009', 'Meera Joshi', 'Sales', 'Client Associate', 36000, 'employee', addDays(today, -40), '2000-02-14'],
+    ['emp-farhan', 'E010', 'Farhan Qureshi', 'Operations', 'Back Office Executive', 32000, 'employee', '2024-10-01', '1996-12-09'],
   ];
   const employees = people.map(([id, emp_code, full_name, department, designation, monthly_salary, role, joining_date, dob], i) => ({
     id, emp_code, full_name, department, designation, monthly_salary, role, joining_date, dob,
-    email: full_name.toLowerCase().split(' ')[0] + '@perpetualcapital.in',
+    email: full_name.toLowerCase().split(' ')[0] + '@acme.example',
     mobile: '98' + String(20345678 + i * 1111111).slice(0, 8),
     aadhaar: String(4321_0000_0000 + i * 97531357).padStart(12, '7').slice(0, 12),
     pan: ['ABCPR', 'BKMPM', 'CNRPN', 'DKLPK', 'EIYPI', 'FSGPS', 'GDSPD', 'HSKPS', 'JJSPJ', 'KQRPQ'][i] + String(1234 + i * 811).slice(0, 4) + 'FGHJKLMNPQ'[i],
@@ -52,7 +52,7 @@ export function makeDemoData(today = todayIST()) {
     opening_leave: [4, 2, 6, 0, 1.5, 8, 3, 0, 0, 1][i],
     active: true,
   }));
-  employees.push({ id: 'emp-old', emp_code: 'PC011', full_name: 'Nikhil Bhatt', department: 'Sales', designation: 'Relationship Manager', monthly_salary: 50000, role: 'employee', joining_date: '2022-04-04', dob: '1991-07-07', email: 'nikhil.b@perpetualcapital.in', mobile: '9811122233', aadhaar: '', pan: '', address: '', opening_leave: 0, active: false });
+  employees.push({ id: 'emp-old', emp_code: 'E011', full_name: 'Karan Bhatt', department: 'Sales', designation: 'Relationship Manager', monthly_salary: 50000, role: 'employee', joining_date: '2022-04-04', dob: '1991-07-07', email: 'karan.b@acme.example', mobile: '9811122233', aadhaar: '', pan: '', address: '', opening_leave: 0, active: false });
 
   const hol = new Set(holidays.map((h) => h.date));
   const leaves = [];

@@ -16,7 +16,7 @@ import { inr } from '../../lib/money.js';
 import { fmtDate, todayIST } from '../../lib/dates.js';
 import { isAdminRole, roleLabel, ROLE_LABELS, ROLE_HINTS } from '../../lib/roles.js';
 
-const BLANK = { emp_code: '', full_name: '', email: '', mobile: '', dob: '', joining_date: todayIST(), aadhaar: '', pan: '', address: '', department: '', designation: '', monthly_salary: '', opening_leave: 0, role: 'employee', active: true };
+const BLANK = { emp_code: '', full_name: '', email: '', mobile: '', dob: '', joining_date: todayIST(), aadhaar: '', pan: '', bank_account: '', ifsc: '', uan: '', esic_no: '', reports_to: '', address: '', department: '', designation: '', monthly_salary: '', opening_leave: 0, role: 'employee', active: true };
 
 function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) {
   const toast = useToast();
@@ -50,7 +50,7 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) 
     <Modal open={open} onClose={onClose} wide title={f.id ? `Edit ${initial.full_name}` : 'Add employee'} subtitle={f.id ? `Employee ID ${initial.emp_code}` : 'They’ll be able to create a login with the work email below.'}
       footer={<><button type="button" className="btn-ghost" onClick={onClose}>Cancel</button><button form="emp-form" className="btn-primary min-w-[140px]" disabled={busy}>{busy ? 'Saving…' : f.id ? 'Save changes' : 'Add employee'}</button></>}>
       <form id="emp-form" onSubmit={submit} noValidate className="grid sm:grid-cols-2 gap-4">
-        <TextInput label="Employee ID" name="emp_code" value={f.emp_code} onChange={set('emp_code')} error={err.emp_code} placeholder="PC014" />
+        <TextInput label="Employee ID" name="emp_code" value={f.emp_code} onChange={set('emp_code')} error={err.emp_code} placeholder="E014" />
         <TextInput label="Full name" name="full_name" value={f.full_name} onChange={set('full_name')} error={err.full_name} autoComplete="off" />
         <TextInput label="Work email" name="email" type="email" inputMode="email" autoCapitalize="none" value={f.email} onChange={set('email')} error={err.email} hint="Used to sign in." className="sm:col-span-2" />
         <TextInput label="Mobile" name="mobile" inputMode="numeric" maxLength={10} value={f.mobile || ''} onChange={(e) => set('mobile')(e.target.value.replace(/\D/g, ''))} error={err.mobile} placeholder="10 digits" />
@@ -59,6 +59,10 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) 
         <TextInput label="Monthly salary (₹)" name="monthly_salary" type="number" inputMode="decimal" min="0" value={f.monthly_salary} onChange={set('monthly_salary')} error={err.monthly_salary} />
         <TextInput label="Aadhaar" name="aadhaar" inputMode="numeric" maxLength={14} value={f.aadhaar || ''} onChange={(e) => set('aadhaar')(e.target.value.replace(/[^\d ]/g, ''))} error={err.aadhaar} placeholder="12 digits" />
         <TextInput label="PAN" name="pan" maxLength={10} autoCapitalize="characters" value={f.pan || ''} onChange={(e) => set('pan')(e.target.value.toUpperCase())} error={err.pan} placeholder="ABCDE1234F" />
+        <TextInput label="Bank account number" name="bank_account" inputMode="numeric" maxLength={18} value={f.bank_account || ''} onChange={(e) => set('bank_account')(e.target.value.replace(/\D/g, ''))} error={err.bank_account} />
+        <TextInput label="IFSC" name="ifsc" maxLength={11} autoCapitalize="characters" value={f.ifsc || ''} onChange={(e) => set('ifsc')(e.target.value.toUpperCase())} error={err.ifsc} placeholder="HDFC0001234" />
+        <TextInput label="UAN (PF)" name="uan" inputMode="numeric" maxLength={12} value={f.uan || ''} onChange={(e) => set('uan')(e.target.value.replace(/\D/g, ''))} error={err.uan} placeholder="12 digits" />
+        <TextInput label="ESIC number" name="esic_no" inputMode="numeric" maxLength={17} value={f.esic_no || ''} onChange={(e) => set('esic_no')(e.target.value.replace(/\D/g, ''))} error={err.esic_no} />
         <div>
           <TextInput label="Department" name="department" list="depts" value={f.department || ''} onChange={set('department')} />
           <datalist id="depts">{depts.map((d) => <option key={d} value={d} />)}</datalist>
@@ -67,6 +71,10 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) 
         <TextInput label="Address" name="address" value={f.address || ''} onChange={set('address')} className="sm:col-span-2" />
         <TextInput label="Opening paid leave balance" name="opening_leave" type="number" step="0.5" min="0" value={f.opening_leave} onChange={set('opening_leave')} hint="Days carried over from before go-live." />
         {/* Only the admin can change roles; for HR the box is shown but locked (the database blocks it too). */}
+        <Select label="Reports to" name="reports_to" value={f.reports_to || ''} onChange={set('reports_to')} hint="A manager can approve leave and attendance for the people who report to them. They never see salary.">
+          <option value="">Nobody</option>
+          {existing.filter((x) => x.id !== f.id && x.role === 'manager').map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}
+        </Select>
         <Select label="Role" name="role" value={f.role} onChange={set('role')} disabled={!isAdminRole(me?.role)} hint={isAdminRole(me?.role) ? ROLE_HINTS[f.role] : `${ROLE_HINTS[f.role] || ''} Only an admin can change roles.`}>
           {Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </Select>

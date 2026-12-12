@@ -56,8 +56,8 @@ const square = async (logo, path, size, scale) => {
   const inner = await sharp(logo).resize(side, side, { fit: 'contain', background: white }).flatten({ background: white }).png().toBuffer();
   await sharp({ create: { width: size, height: size, channels: 4, background: white } }).composite([{ input: inner, gravity: 'center' }]).png().toFile(path);
 };
-// Android shows short_name under the icon; long names are cut, so keep it to the first 15 characters.
-const shortName = (n) => (n.length <= 15 ? n : n.split(/\s+/)[0].slice(0, 15));
+// Use the full company name everywhere, short_name too (never an abbreviation).
+const shortName = (n) => n;
 manifest.short_name = shortName(name);
 
 const logo = logoOf(brand.logo);

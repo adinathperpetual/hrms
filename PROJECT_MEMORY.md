@@ -2,6 +2,13 @@
 
 Hand-off notes for anyone (person or AI) continuing this project. Read this first, then `README.md`.
 
+> **12 Dec 2026 — this repository now has its own database and goes its own way.**
+> - Supabase project **Perpetual Capital HRMS**, ref `knfecigvbrvuinuqqqma`, Mumbai (ap-south-1), in the owner's own Supabase account (organization "Perpetual").
+> - Built from `schema.sql` plus the migrations listed in `supabase/migrations/README.md`, steps 1–11, then alerts_request_log and web_push. `fill_perpetual_signoff` was skipped because it only applies to the old live database.
+> - First user: PC001 Adinath Chavhan, role admin, also the HRMS owner (`platform_admins`).
+> - Do **not** sync from symbiux/hrms; the owner's approach differs. The old project `luryogipuwmcyfdxaajt` belongs to the symbiux setup.
+> - Email: Resend for now. Later plan: move hosting to AWS and email to Microsoft 365.
+
 ## What it is
 HR management web app for Perpetual Capital (India): GPS punch-in attendance, leave, payroll, payslips, HR letters. Works on desktop and as a phone app (PWA, "Add to Home Screen").
 

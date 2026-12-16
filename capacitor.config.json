@@ -1,0 +1,11 @@
+{
+  "appId": "com.perpetualcapital.hrms",
+  "appName": "Perpetual Capital Advisors Pvt Ltd",
+  "webDir": "dist",
+  "server": {
+    "url": "https://adinathperpetual.github.io/hrms/",
+    "androidScheme": "https",
+    "allowNavigation": ["adinathperpetual.github.io"]
+  },
+  "android": { "allowMixedContent": false, "captureInput": true }
+}

@@ -16,8 +16,8 @@ export default function ImportDialog({ open, onClose, title, subtitle, templateN
   const [busy, setBusy] = useState(false);
 
   const download = async () => {
-    const XLSX = await import('xlsx');
-    XLSX.writeFile(await makeTemplate(), templateName);
+    const { saveWorkbook } = await import('./download.js');
+    await saveWorkbook(await makeTemplate(), templateName);
     toast.success('Template downloaded', { detail: `Fill in ${templateName}, then upload it here.` });
   };
   const pick = async (e) => {

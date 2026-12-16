@@ -48,8 +48,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && zip -qr ../Perpetual-HRMS-website.zip .)
-          gh release view website >/dev/null 2>&1 || gh release create website --title "Website (zip for Cloudflare Pages)" --notes "Upload this zip in Cloudflare → Workers & Pages → Create → Pages → Upload assets." --latest=false
-          gh release upload website Perpetual-HRMS-website.zip --clobber
+          # Re-made on each build so its tag always points at the current main.
+          gh release delete website --yes --cleanup-tag >/dev/null 2>&1 || true
+          gh release create website Perpetual-HRMS-website.zip --target "$GITHUB_SHA" --title "Website (zip for Cloudflare Pages)" --notes "Upload this zip in Cloudflare → Workers & Pages → Create → Pages → Upload assets." --latest=false
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

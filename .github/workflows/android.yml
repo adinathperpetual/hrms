@@ -58,7 +58,7 @@ jobs:
           # plugin is left out, so the app still works (the bell inside the app only).
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-            node -e 'const j=JSON.parse(require("fs").readFileSync("android/app/google-services.json","utf8")); if(!j.client?.some(c=>c.client_info?.android_client_info?.package_name==="com.perpetualcapital.hrms")) { console.error("google-services.json is not for com.perpetualcapital.hrms"); process.exit(1); } console.log("Firebase alerts: on")'
+            node -e 'const j=JSON.parse(require("fs").readFileSync("android/app/google-services.json","utf8")); const names=(j.client||[]).map(c=>c.client_info?.android_client_info?.package_name); if(!names.includes("com.perpetualcapital.hrms")) { console.error("google-services.json is for " + JSON.stringify(names) + ", not com.perpetualcapital.hrms"); process.exit(1); } console.log("Firebase alerts: on")'
           else
             echo "Firebase alerts: off (no GOOGLE_SERVICES_JSON secret)"
             npm uninstall --no-save @capacitor/push-notifications

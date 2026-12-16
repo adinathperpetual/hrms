@@ -11,7 +11,7 @@ on:
     - cron: '43 0 * * *'   # 06:13 IST
 
 permissions:
-  contents: read
+  contents: write   # also attaches the website zip to the "website" release
   pages: write
   id-token: write
 
@@ -43,6 +43,13 @@ jobs:
         run: |
           mkdir -p dist/app
           gh release download android -p 'Perpetual-Capital-HRMS.apk' -D dist/app --clobber || echo "No Android app built yet"
+      - name: Website zip for Cloudflare Pages (Direct Upload)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && zip -qr ../Perpetual-HRMS-website.zip .)
+          gh release view website >/dev/null 2>&1 || gh release create website --title "Website (zip for Cloudflare Pages)" --notes "Upload this zip in Cloudflare → Workers & Pages → Create → Pages → Upload assets." --latest=false
+          gh release upload website Perpetual-HRMS-website.zip --clobber
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

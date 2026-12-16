@@ -19,6 +19,7 @@ A **new installation** runs these in the Supabase SQL Editor, one after the othe
 15. `2026-12-16_app_push.sql` (alerts in the Android app through Firebase)
 16. `2026-12-16_settings_admin.sql` (the Settings admin role: company set-up only, no staff data)
 17. `2026-12-16_hidden_staff.sql` (a login whose own record is kept out of every staff list)
+18. `2026-12-16_hidden_privacy.sql` (nobody else sees a hidden person or their data; their logs are not kept)
 
 Then add the first user with role `admin` and the HRMS owner (see the setup guide).
 

@@ -14,7 +14,9 @@ returns void language plpgsql security definer set search_path = public as $$
 declare v_me uuid := public.current_employee_id();
 begin
   if v_me is null then raise exception 'Not signed in as a staff member'; end if;
-  if p_token is null or p_token !~ '^[A-Za-z0-9_:\-]{20,4096}$' then raise exception 'This phone gave a token the HRMS cannot use'; end if;
+  if p_token is null or length(p_token) not between 20 and 4096 or p_token !~ '^[A-Za-z0-9_:-]+$' then
+    raise exception 'This phone gave a token the HRMS cannot use';
+  end if;
   insert into public.push_subscriptions (employee_id, company_id, endpoint, kind, user_agent)
   values (v_me, public.current_company_id(), 'fcm:' || p_token, 'fcm', left(p_device, 300))
   on conflict (endpoint) do update set employee_id = excluded.employee_id, company_id = excluded.company_id, kind = 'fcm', user_agent = excluded.user_agent;

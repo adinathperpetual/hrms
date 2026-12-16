@@ -32,6 +32,17 @@ boot().finally(() => {
   );
 });
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// Inside the Android app (its user agent ends with "PerpetualHRMSApp") the page must come straight
+// from the network: a page served by the service worker would not get the app's bridge to the
+// phone (alerts, file sharing). So the app removes the service worker and reloads once.
+const IN_ANDROID_APP = /PerpetualHRMSApp/.test(navigator.userAgent);
+if ('serviceWorker' in navigator && IN_ANDROID_APP) {
+  navigator.serviceWorker.getRegistrations().then(async (regs) => {
+    if (!regs.length) return;
+    await Promise.all(regs.map((r) => r.unregister()));
+    try { for (const k of await caches.keys()) await caches.delete(k); } catch { /* fine */ }
+    if (!window.Capacitor) window.location.reload();
+  }).catch(() => {});
+} else if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }

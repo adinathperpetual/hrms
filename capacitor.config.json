@@ -21,5 +21,6 @@
         "alert"
       ]
     }
-  }
+  },
+  "appendUserAgent": "PerpetualHRMSApp"
 }

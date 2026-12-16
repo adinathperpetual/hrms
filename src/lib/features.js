@@ -23,6 +23,7 @@ export const FEATURES = [
   { key: 'travel_expense', label: 'Travel and expense claims', group: 'Pay' },
   { key: 'hr_letters', label: 'HR letters (offer, experience and so on)', group: 'Documents' },
   { key: 'policies', label: 'Company policies page', group: 'Documents' },
+  { key: 'compliance', label: 'Labour-law compliance checklist', group: 'Documents' },
   { key: 'onboarding_email', label: 'Welcome email for new staff', group: 'Documents' },
   { key: 'managers', label: 'Managers see their team', group: 'People' },
   { key: 'birthdays', label: 'Team birthdays on the home page', group: 'People' },
@@ -48,6 +49,7 @@ const PAGE_NEEDS = {
   '/hr/leave': ['leave', 'attendance'],
   '/hr/payroll': ['payroll'],
   '/hr/documents': ['hr_letters', 'policies'],
+  '/hr/compliance': ['compliance'],
 };
 
 // Should the menu show this page, and may the user open it?

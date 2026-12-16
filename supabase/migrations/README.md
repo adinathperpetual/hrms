@@ -15,6 +15,7 @@ A **new installation** runs these in the Supabase SQL Editor, one after the othe
 11. `2026-12-12_signoff_own_login.sql` (each company's own sign-off on documents; "own sign-in page" as a package extra)
 12. `2026-12-12_alerts_request_log.sql`, then `2026-12-12_web_push.sql` (see below)
 13. `2026-12-16_forgot_punch_out.sql` ("Forgot to punch out?": ask HR to add today's punch-out after leaving the office)
+14. `2026-12-16_compliance.sql` (labour-law compliance checklist for the company and each employee, with files)
 
 Then add the first user with role `admin` and the HRMS owner (see the setup guide).
 

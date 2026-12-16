@@ -13,12 +13,17 @@ import { fmtDate } from '../lib/dates.js';
 import { maskAadhaar } from '../lib/validate.js';
 import { inr } from '../lib/money.js';
 import { isHrRole, roleLabel } from '../lib/roles.js';
+import ComplianceList from '../components/ComplianceList.jsx';
+import { EMPLOYEE_GROUPS, itemsFor, progress } from '../lib/compliance.js';
+import { hasFeature } from '../lib/features.js';
 
 export default function Profile() {
-  const { me, theme, setTheme, signOut } = useApp();
+  const { me, theme, setTheme, signOut, features } = useApp();
   const toast = useToast();
   const [pwOpen, setPwOpen] = useState(false);
   const changes = useAsync(() => api.listProfileChanges({ employeeId: me.id }), [me.id]);
+  // My joining, PF / ESIC and tax forms (read-only; HR keeps them up to date).
+  const myForms = useAsync(() => api.listCompliance({ employeeId: me.id }), [me.id]);
   const pending = (changes.data || []).find((c) => c.status === 'pending');
   const [chg, setChg] = useState(null);
   const [proof, setProof] = useState(null);
@@ -93,6 +98,14 @@ export default function Profile() {
           </section>
         </div>
       </div>
+
+      {hasFeature(features, 'compliance') && myForms.data && (
+        <div className="mt-5">
+          <div className="flex items-center justify-between gap-3 mb-3"><h2 className="section-title">My forms and documents</h2><span className="text-[13px] text-muted num">{progress(itemsFor(me), myForms.data).pct}% complete</span></div>
+          <p className="hint !mt-0 mb-3">Forms the law needs from you (PF, ESIC, gratuity nomination, tax). If something is still “To do”, give it to HR.</p>
+          <ComplianceList items={itemsFor(me)} groups={EMPLOYEE_GROUPS} records={myForms.data} readOnly />
+        </div>
+      )}
 
       <Modal open={!!chg} onClose={() => setChg(null)} title="Request a profile change" subtitle="HR checks and approves the change. You’ll be notified when it’s done."
         footer={<><button className="btn-ghost" onClick={() => setChg(null)}>Cancel</button><button form="chg-form" className="btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Send to HR'}</button></>}>

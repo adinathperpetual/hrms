@@ -29,6 +29,7 @@ const LeaveApprovals = lazy(() => import('./pages/admin/LeaveApprovals.jsx'));
 const Payroll = lazy(() => import('./pages/admin/Payroll.jsx'));
 const SettingsPage = lazy(() => import('./pages/admin/Settings.jsx'));
 const Documents = lazy(() => import('./pages/admin/Documents.jsx'));
+const Compliance = lazy(() => import('./pages/admin/Compliance.jsx'));
 const Companies = lazy(() => import('./pages/owner/Companies.jsx'));
 const TeamApprovals = lazy(() => import('./pages/TeamApprovals.jsx'));
 
@@ -155,6 +156,7 @@ function Shell({ initialRecovery, initialAuthError }) {
             <Route path="hr/leave" element={hr(<LeaveApprovals />, '/hr/leave')} />
             <Route path="hr/payroll" element={hr(<Payroll />, '/hr/payroll')} />
             <Route path="hr/documents" element={hr(<Documents />, '/hr/documents')} />
+            <Route path="hr/compliance" element={hr(<Compliance />, '/hr/compliance')} />
             <Route path="hr/settings" element={hr(<SettingsPage />)} />
             <Route path="owner" element={isOwner ? <Suspense fallback={<PageSkeleton />}><Companies /></Suspense> : <Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />

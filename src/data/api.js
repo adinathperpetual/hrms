@@ -290,6 +290,28 @@ function liveApi() {
       const now = new Date().toISOString();
       return unwrap(await sb.from('payslips').upsert(slips.map((d) => ({ employee_id: d.employee.id, month: ym + '-01', data: d, net_pay: d.net_pay, updated_at: now })), { onConflict: 'employee_id,month' }).select('id'));
     },
+    // Labour-law compliance checklist (lib/compliance.js): one row per item, for the company
+    // (employeeId null) or an employee. Files go in the private "compliance" folder.
+    async listCompliance({ employeeId, all: everyone } = {}) {
+      let q = sb.from('compliance_records').select('*').order('item_key');
+      if (employeeId) q = q.eq('employee_id', employeeId); else if (!everyone) q = q.is('employee_id', null);
+      return unwrap(await q);
+    },
+    async saveCompliance({ employee_id = null, item_key, status, ref_no, done_on, valid_until, note, file, removeFile }) {
+      let q = sb.from('compliance_records').select('id, file_path').eq('item_key', item_key);
+      q = employee_id ? q.eq('employee_id', employee_id) : q.is('employee_id', null);
+      const old = unwrap(await q.maybeSingle());
+      let file_path = removeFile ? null : old?.file_path || null, file_name;
+      if (file) {
+        file_path = `${companyId}/${employee_id || 'company'}/${item_key}-${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`;
+        unwrap(await sb.storage.from('compliance').upload(file_path, file, { contentType: file.type || undefined }));
+        file_name = file.name;
+      }
+      const row = { employee_id, item_key, status, ref_no: ref_no || null, done_on: done_on || null, valid_until: valid_until || null, note: note || null, file_path, ...(file ? { file_name } : removeFile ? { file_name: null } : {}) };
+      const saved = unwrap(old ? await sb.from('compliance_records').update(row).eq('id', old.id).select().single() : await sb.from('compliance_records').insert(row).select().single());
+      if (old?.file_path && old.file_path !== file_path) await sb.storage.from('compliance').remove([old.file_path]);
+      return saved;
+    },
     async listDocuments() { return all(() => sb.from('hr_documents').select('*').order('created_at', { ascending: false })); },
     async saveDocument(d) { return unwrap(await sb.from('hr_documents').insert({ employee_id: d.employee_id, doc_type: d.doc_type, title: d.title, data: d.data, issued_on: d.issued_on }).select().single()); },
     async listPayslips({ employeeId } = {}) { let q = sb.from('payslips').select('*').order('month', { ascending: false }); if (employeeId) q = q.eq('employee_id', employeeId); return unwrap(await q); },
@@ -620,6 +642,17 @@ function demoApi() {
       db.adjustments = [...db.adjustments.filter((x) => !(x.employee_id === a.employee_id && x.month === a.month)), a]; save(); return a;
     },
     async savePayslips(ym, slips) { requireHr(); await wait(400); db.published = { ...(db.published || {}), [ym]: true }; save(); return slips; },
+    async listCompliance({ employeeId, all: everyone } = {}) { await wait(); return clone((db.compliance || []).filter((r) => (employeeId ? r.employee_id === employeeId : everyone ? true : !r.employee_id))); },
+    async saveCompliance({ employee_id = null, item_key, status, ref_no, done_on, valid_until, note, file, removeFile }) {
+      requireHr(); await wait();
+      db.compliance = db.compliance || [];
+      let r = db.compliance.find((x) => x.item_key === item_key && (x.employee_id || null) === employee_id);
+      if (!r) { r = { id: ++db.seq, employee_id, item_key }; db.compliance.push(r); }
+      Object.assign(r, { status, ref_no: ref_no || null, done_on: done_on || null, valid_until: valid_until || null, note: note || null, updated_at: new Date().toISOString() });
+      if (file) { const path = `demo/compliance/${r.id}-${file.name}`; r.file_path = path; r.file_name = file.name; db.companyDocs = [...(db.companyDocs || []), { file_path: path, data_url: 'data:text/plain,Demo%20file' }]; }
+      if (removeFile) { r.file_path = null; r.file_name = null; }
+      save(); return clone(r);
+    },
     async listDocuments() { requireHr(); await wait(); return clone(db.documents || []); },
     async saveDocument(d) { requireHr(); await wait(); const row = { ...d, id: ++db.seq, created_at: new Date().toISOString() }; db.documents = [row, ...(db.documents || [])]; save(); return row; },
     async listPayslips({ employeeId } = {}) {

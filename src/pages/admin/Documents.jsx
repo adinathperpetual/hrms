@@ -103,7 +103,7 @@ export default function Documents() {
   return (
     <div>
       <PageHeader title="Documents" subtitle="Create letters on the company letterhead. Each one is saved here so you can download it again." />
-      <Segmented id="doc-tab" value={tab} onChange={setTab} className="mb-4" options={[{ value: 'new', label: 'New document' }, { value: 'issued', label: 'Issued', badge: docs.data?.length || null }]} />
+      <Segmented id="doc-tab" value={tab} onChange={setTab} className="mb-4" options={[{ value: 'new', label: 'New document' }, { value: 'issued', label: 'Issued' }]} />
       <ErrorNote error={emps.error || docs.error} onRetry={() => { emps.reload(); docs.reload(); }} />
 
       {tab === 'new' ? (

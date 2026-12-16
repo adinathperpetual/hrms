@@ -89,8 +89,8 @@ async function loadFromSupabase(company) {
   const workedDays = await all(() => mine(sb.from('attendance').select('employee_id, work_date, in_time').not('in_time', 'is', null)));
   const [settings, employees, attendance, leaves, holidays, adjustments, payslips, letterhead] = await Promise.all([
     one(company ? sb.from('settings').select('*').eq('company_id', company.id).single() : sb.from('settings').select('*').eq('id', 1).single()),
-    // A settings admin manages company set-up only: never on payroll.
-    all(() => mine(sb.from('employees').select('*').neq('role', 'settings_admin').order('emp_code'))),
+    // Hidden people and settings admins are never on payroll.
+    all(() => mine(sb.from('employees').select('*').neq('role', 'settings_admin').eq('hidden', false).order('emp_code'))),
     all(() => mine(sb.from('attendance').select('*').gte('work_date', monthStart(MONTH)).lte('work_date', monthEnd(MONTH)))),
     all(() => mine(sb.from('leave_requests').select('*'))),
     all(() => mine(sb.from('holidays').select('*'))),

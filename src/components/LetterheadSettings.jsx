@@ -1,4 +1,5 @@
-// Settings → Letterhead: HR or the admin uploads the company letterhead as a Word file.
+// Settings → Letterhead: HR or the admin uploads the company letterhead (PDF or picture: placed
+// exactly as uploaded; a Word file is redrawn).
 // After that, every PDF the app makes (payslips, HR letters, attendance and leave reports)
 // is printed on it, and emails get its top and bottom as pictures.
 // Only HR and the admin reach Settings, and the database also refuses changes from anyone else.
@@ -131,13 +132,13 @@ export default function LetterheadSettings() {
         </div>
       </div>
       <div className="flex flex-wrap gap-2 mt-3">
-        <input ref={input} type="file" accept=".docx,.dotx,.pdf,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf" className="hidden" onChange={pick} />
-        <button type="button" className="btn-outline" onClick={() => input.current?.click()} disabled={reading}><Upload className="w-4 h-4" />{reading ? 'Reading the file…' : info ? 'Replace letterhead' : 'Upload Word letterhead'}</button>
+        <input ref={input} type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.dotx,.doc,image/png,image/jpeg,image/webp,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf" className="hidden" onChange={pick} />
+        <button type="button" className="btn-outline" onClick={() => input.current?.click()} disabled={reading}><Upload className="w-4 h-4" />{reading ? 'Reading the file…' : info ? 'Replace letterhead' : 'Upload letterhead'}</button>
         {info && <button type="button" className="btn-ghost" onClick={() => setDraft({ tpl: info.template, file: null })}><SlidersHorizontal className="w-4 h-4" />Adjust spacing</button>}
         {info?.file_path && <button type="button" className="btn-ghost" onClick={original}><Download className="w-4 h-4" />Original file</button>}
         {info && <button type="button" className="btn-ghost hover:!text-absent" onClick={remove}><Trash2 className="w-4 h-4" />Remove</button>}
       </div>
-      <p className="hint">Upload the Word file (.docx) your company uses as letterhead. The logo, text, lines and colours in its header and footer are copied onto payslips, HR letters and reports, and onto the top and bottom of emails. A PDF of the letterhead also works.</p>
+      <p className="hint"><b>Best: a PDF</b> of your letterhead (in Word: File → Save As → PDF) or a <b>picture (PNG / JPG)</b> of the full page. It is printed exactly as uploaded on payslips, HR letters and reports, and its top and bottom go on emails. A Word file (.docx) also works, but it is redrawn, so fonts can differ a little.</p>
       {draft && <LetterheadDraft draft={draft} onClose={() => setDraft(null)} onSaved={reloadBase} />}
     </div>
   );

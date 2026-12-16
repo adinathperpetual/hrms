@@ -13,6 +13,8 @@ A **new installation** runs these in the Supabase SQL Editor, one after the othe
 9. `2026-12-12_billing.sql` (offline GST billing, free trial, read-only lock when a plan runs out)
 10. `2026-12-12_tenant_login.sql` (sign-in page finds the company from the email; neutral defaults)
 11. `2026-12-12_signoff_own_login.sql` (each company's own sign-off on documents; "own sign-in page" as a package extra)
+12. `2026-12-12_alerts_request_log.sql`, then `2026-12-12_web_push.sql` (see below)
+13. `2026-12-16_forgot_punch_out.sql` ("Forgot to punch out?": ask HR to add today's punch-out after leaving the office)
 
 Then add the first user with role `admin` and the HRMS owner (see the setup guide).
 

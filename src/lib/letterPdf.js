@@ -15,7 +15,7 @@ export async function letterPdf({ letter, company, brand, head }) {
   const addPage = async () => {
     page = doc.addPage(A4); p = pen(page, f);
     y = (await letterhead(doc, page, f, { company: company.name, head, logo: brand?.logo, label: letter.title, title: '' })) - 22;
-    footer(page, f, head?.address ? company.name : (company.address || company.name), `Ref ${letter.refNo}`);
+    if (!head?.template) footer(page, f, head?.address ? company.name : (company.address || company.name), `Ref ${letter.refNo}`);
   };
   const need = async (h) => { if (y - h < contentBottom(page)) await addPage(); };
   await addPage();

@@ -678,7 +678,7 @@ export async function parseDocxLetterhead(buf, opts = {}) {
     rest: rest === first ? null : zone(rest),
     margins: { top: round(page.top), bottom: round(page.bottom) },
     source,
-    warnings: [...warnings],
+    warnings: [...warnings, 'A Word file is redrawn, so fonts and spacing can differ a little. For an exact copy, open it in Word, choose File → Save As → PDF, and upload the PDF instead.'],
   };
 }
 

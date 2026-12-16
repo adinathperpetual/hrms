@@ -109,16 +109,40 @@ export async function readLetterheadFile(file) {
     tpl = await parseDocxLetterhead(buf, { prepareImage });
   } else if (ext === 'pdf') {
     tpl = await readPdfLetterhead(buf);
+  } else if (['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+    tpl = await readPdfLetterhead(await imageToPdf(buf, ext));
+    tpl.source = 'image';
   } else if (ext === 'doc' || ext === 'dot') {
     throw new Error('This is an old Word file (.doc). In Word, use File → Save As → Word Document (.docx), then upload that.');
   } else {
-    throw new Error('Upload the letterhead as a Word file (.docx). A PDF saved from Word also works.');
+    throw new Error('Upload the letterhead as a PDF, a picture (PNG or JPG) or a Word file (.docx).');
   }
   tpl.email = await emailStrips(tpl).catch(() => null);
   tpl.file_name = name;
   const size = JSON.stringify(tpl).length;
   if (size > MAX_TEMPLATE) throw new Error(`The letterhead is too large (${(size / 1e6).toFixed(1)} MB after reading). Use smaller pictures in the Word file (Picture Format → Compress Pictures → Email quality) and upload again.`);
   return tpl;
+}
+
+/**
+ * A picture of the letterhead (PNG / JPG) becomes a one-page A4 PDF, placed exactly as it is:
+ * a full-page picture fills the page; a wide strip (just the header) goes across the top.
+ */
+async function imageToPdf(buf, ext) {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage(A4);
+  const [W, H] = A4;
+  let img;
+  if (ext === 'png') img = await doc.embedPng(buf);
+  else if (ext === 'jpg' || ext === 'jpeg') img = await doc.embedJpg(buf);
+  else {
+    const url = await prepareImage({ bytes: buf, ext: 'webp' });
+    if (!url) throw new Error('This picture can’t be read. Save it as PNG or JPG and upload again.');
+    img = await doc.embedPng(url.split(',')[1]);
+  }
+  const h = (img.height / img.width) * W;
+  page.drawImage(img, { x: 0, y: H - Math.min(h, H), width: W, height: Math.min(h, H) });
+  return doc.save();
 }
 
 /** A one-page PDF letterhead: its first page is drawn behind every page; the blank space is found automatically. */

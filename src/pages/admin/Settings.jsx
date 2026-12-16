@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { MapPin, Plus, Trash2, Crosshair, ExternalLink, CalendarPlus, Building2, ImageUp, FileSpreadsheet } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { MapPin, Plus, Trash2, Crosshair, ExternalLink, CalendarPlus, Building2, ImageUp, FileSpreadsheet, Palette, Clock, CalendarDays, Mail, CreditCard } from 'lucide-react';
 import ImportDialog from '../../components/ImportDialog.jsx';
 import LetterheadSettings from '../../components/LetterheadSettings.jsx';
 import BillingSection from '../../components/BillingSection.jsx';
@@ -111,7 +112,36 @@ function OfficeForm({ office, onClose, onSaved }) {
   );
 }
 
+// The settings are split into sections so each kind of detail has its own place.
+const TABS = [
+  { key: 'company', label: 'Company details', icon: Building2 },
+  { key: 'brand', label: 'Logo and letterhead', icon: Palette },
+  { key: 'attendance', label: 'Attendance and leave', icon: Clock },
+  { key: 'offices', label: 'Offices and punch-in', icon: MapPin },
+  { key: 'holidays', label: 'Holidays', icon: CalendarDays },
+  { key: 'docs', label: 'Documents and emails', icon: Mail },
+  { key: 'billing', label: 'Plan and billing', icon: CreditCard },
+];
+// Which section each field with an error lives in, so Save can open it.
+const ERR_TAB = { app_name: 'brand', company_name: 'company', hr_email: 'company' };
+const errTab = (k) => ERR_TAB[k] || 'attendance';
+
+function Card({ title, hint, children }) {
+  return (
+    <section className="card p-5 sm:p-6">
+      <h2 className="section-title">{title}</h2>
+      {hint && <p className="hint !mt-0.5">{hint}</p>}
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
+
 export default function Settings() {
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.some((t) => t.key === params.get('tab')) ? params.get('tab') : 'company';
+  // On phones the section list scrolls sideways: keep the open section in view.
+  useEffect(() => { document.querySelector('[data-settings-tab][aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' }); }, [tab]);
+  const go = (key) => { setParams({ tab: key }, { replace: true }); window.scrollTo?.({ top: 0 }); };
   const { settings, reloadBase, access } = useApp();
   const toast = useToast();
   const [s, setS] = useState({ ...settings, short_saturdays: settings.short_saturdays || [1, 3], letterhead_fields: settings.letterhead_fields || [], payslip_fields: settings.payslip_fields || [], app_name: settings.app_name || DEFAULT_APP_NAME, logo_data: settings.logo_data || '', week_offs: settings.week_offs || [0],
@@ -125,6 +155,7 @@ export default function Settings() {
     catch (x) { toast.error('Couldn’t use that image', { detail: x.message }); }
   };
   const [err, setErr] = useState({});
+  const errTabs = new Set(Object.keys(err).map(errTab));
   const [busy, setBusy] = useState(false);
   const [office, setOffice] = useState(null);
   const [hol, setHol] = useState({ date: '', name: '' });
@@ -152,7 +183,13 @@ export default function Settings() {
     if (badIp) v.office_ips = `“${badIp}” is not an internet address. Use one per line, like 203.0.113.10 or 203.0.113.0/24.`;
     if (s.saturday_rule && !(Number(s.saturday_half_day_hours) > 0 && Number(s.saturday_half_day_hours) < Number(s.saturday_full_day_hours) && Number(s.saturday_full_day_hours) <= 16)) v.saturday_hours = 'Saturday half-day hours must be above 0 and less than Saturday full-day hours.';
     if (!(Number(s.max_travel_kmph) >= 50 && Number(s.max_travel_kmph) <= 1200)) v.max_travel_kmph = 'Use 50 to 1200 km/h.';
-    setErr(v); if (Object.keys(v).length) { toast.error('Please fix the highlighted fields'); return; }
+    setErr(v);
+    if (Object.keys(v).length) {
+      const where = [...new Set(Object.keys(v).map(errTab))];
+      if (!where.includes(tab)) go(where[0]);
+      toast.error('Please fix the highlighted fields', { detail: `In: ${where.map((k) => TABS.find((t) => t.key === k).label).join(', ')}` });
+      return;
+    }
     setBusy(true);
     try {
       await api.saveSettings({ app_name: s.app_name.trim(), logo_data: s.logo_data || '', company_name: s.company_name.trim(), company_address: s.company_address || '', hr_email: s.hr_email || '', leave_per_month: Number(s.leave_per_month), go_live_date: s.go_live_date, half_day_hours: Number(s.half_day_hours), full_day_hours: Number(s.full_day_hours), week_offs: s.week_offs, office_start: s.office_start.slice(0, 5), office_end: s.office_end.slice(0, 5), late_buffer_minutes: Number(s.late_buffer_minutes), late_marks_allowed: Number(s.late_marks_allowed),
@@ -182,34 +219,30 @@ export default function Settings() {
   };
 
   const today = todayIST();
+  const formTabs = ['company', 'brand', 'attendance', 'docs'];
+  const showSave = formTabs.includes(tab);
   return (
     <div>
-      <PageHeader title="Settings" subtitle="Company details, attendance and leave policy, office locations and holidays." />
-      <div className="grid gap-5 xl:grid-cols-2">
-        <form onSubmit={save} noValidate className="card p-5 sm:p-6 space-y-5 xl:row-span-2 self-start">
-          <div>
-            <h2 className="section-title">Branding</h2>
-            <p className="hint !mt-0.5">Shown in the menu, sign-in screen, browser tab, payslips and payslip emails.</p>
-            <div className="mt-4 flex flex-wrap items-center gap-4">
-              <div className="w-[72px] h-[72px] rounded-2xl bg-surface-2 border border-line/70 flex items-center justify-center overflow-hidden shrink-0">
-                {s.logo_data ? <img src={s.logo_data} alt="Company logo" className="w-full h-full object-contain bg-white" /> : <DefaultMark size={56} />}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="hidden" onChange={pickLogo} />
-                <button type="button" className="btn-outline" onClick={() => fileRef.current?.click()}><ImageUp className="w-4 h-4" />Upload logo</button>
-                {/* No "Use default" button here on purpose: the SaaS owner asked that companies keep a logo
-                    once one is uploaded. To change it, HR uploads a new one. */}
-              </div>
-            </div>
-            <p className="hint">Square images look best. PNG, JPG, SVG or WebP; it’s resized to 256 × 256. The menu and browser tab update straight away. The app installed on phones shows the HRMS product’s own name and icon.</p>
-            <TextInput label="App name" name="app_name" className="mt-4" value={s.app_name} onChange={set('app_name')} error={err.app_name} hint="The last word is shown in a lighter weight, e.g. Perpetual Capital HRMS." />
-            <div className="mt-3 rounded-2xl bg-navy px-4 py-3.5" aria-label="Preview">
-              <PreviewLogo name={s.app_name || DEFAULT_APP_NAME} logo={s.logo_data} />
-            </div>
-          </div>
-          <div className="pt-5 border-t border-line/70">
-            <h2 className="section-title">Company</h2>
-            <div className="grid gap-4 mt-3">
+      <PageHeader title="Settings" subtitle="Everything about your company in one place, split into clear sections." />
+      <div className="lg:grid lg:grid-cols-[230px_1fr] lg:gap-6 items-start">
+        <nav aria-label="Settings sections" className="lg:sticky lg:top-4 -mx-4 px-4 lg:mx-0 lg:px-0 mb-4 lg:mb-0 overflow-x-auto">
+          <ul className="flex lg:flex-col gap-1.5 min-w-max lg:min-w-0">
+            {TABS.filter((t) => t.key !== 'billing' || !access?.company?.is_default).map((t) => (
+              <li key={t.key}>
+                <button type="button" data-settings-tab onClick={() => go(t.key)} aria-current={tab === t.key ? 'page' : undefined}
+                  className={`w-full flex items-center gap-2.5 min-h-[44px] px-3.5 rounded-xl text-left text-[14px] font-medium transition-colors ${tab === t.key ? 'bg-navy text-white dark:bg-cobalt' : 'text-muted hover:text-ink hover:bg-surface-2'}`}>
+                  <t.icon className="w-[18px] h-[18px] shrink-0" /><span className="flex-1">{t.label}</span>
+                  {errTabs.has(t.key) && <span className="w-2 h-2 rounded-full bg-absent" aria-label="has errors" />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="min-w-0">
+          <form id="settings-form" onSubmit={save} noValidate className="space-y-5">
+            {tab === 'company' && <>
+              <Card title="Company details" hint="Your registered details. They print on payslips, letters and reports when no letterhead is uploaded.">
+            <div className="grid gap-4">
               <TextInput label="Company name" name="company_name" value={s.company_name} onChange={set('company_name')} error={err.company_name} />
               <Field label="Address" htmlFor="company_address" hint="Printed under the name on salary slips."><textarea id="company_address" className="input py-2.5 min-h-[72px]" value={s.company_address || ''} onChange={set('company_address')} /></Field>
               <TextInput label="HR reply-to email" name="hr_email" type="email" value={s.hr_email || ''} onChange={set('hr_email')} error={err.hr_email} hint="Replies to payslip emails go here." />
@@ -223,9 +256,28 @@ export default function Settings() {
                 <TextInput label="Website" name="website" value={s.website || ''} onChange={set('website')} placeholder="yourcompany.com" className="sm:col-span-2" />
               </div>
             </div>
-          </div>
-          <div className="pt-5 border-t border-line/70">
-            <h2 className="section-title">Letterhead</h2>
+              </Card>
+            </>}
+            {tab === 'brand' && <>
+              <Card title="Logo and app name" hint="Shown in the menu, sign-in screen, browser tab, installed app, alerts and emails.">
+            <div className="mt-4 flex flex-wrap items-center gap-4">
+              <div className="w-[72px] h-[72px] rounded-2xl bg-surface-2 border border-line/70 flex items-center justify-center overflow-hidden shrink-0">
+                {s.logo_data ? <img src={s.logo_data} alt="Company logo" className="w-full h-full object-contain bg-white" /> : <DefaultMark size={56} />}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="hidden" onChange={pickLogo} />
+                <button type="button" className="btn-outline" onClick={() => fileRef.current?.click()}><ImageUp className="w-4 h-4" />Upload logo</button>
+                {/* No "Use default" button here on purpose: the SaaS owner asked that companies keep a logo
+                    once one is uploaded. To change it, HR uploads a new one. */}
+              </div>
+            </div>
+            <p className="hint">Square images look best. PNG, JPG, SVG or WebP; it’s resized to 256 × 256. The menu and browser tab update straight away. The installed app (Android and PC) and alerts use this logo and the company name.</p>
+            <TextInput label="App name" name="app_name" className="mt-4" value={s.app_name} onChange={set('app_name')} error={err.app_name} hint="The last word is shown in a lighter weight, e.g. Perpetual Capital HRMS." />
+            <div className="mt-3 rounded-2xl bg-navy px-4 py-3.5" aria-label="Preview">
+              <PreviewLogo name={s.app_name || DEFAULT_APP_NAME} logo={s.logo_data} />
+            </div>
+              </Card>
+              <Card title="Letterhead" hint="Upload your letterhead once; every payslip, letter and report is printed on it.">
             <LetterheadSettings />
             <p className="hint mt-4">Without an uploaded letterhead, choose what is printed at the top of letters and reports, and of salary slips. Your logo is always shown.</p>
             {[['letterhead_fields', 'Letters and reports'], ['payslip_fields', 'Salary slips']].map(([key, label]) => (
@@ -239,16 +291,11 @@ export default function Settings() {
                 </div>
               </Field>
             ))}
-          </div>
-          <div className="pt-5 border-t border-line/70">
-            <h2 className="section-title">Attendance and leave</h2>
-            <div className="grid sm:grid-cols-2 gap-4 mt-3">
-              <TextInput label="Paid leave per month" name="leave_per_month" type="number" step="0.25" value={s.leave_per_month} onChange={set('leave_per_month')} error={err.leave_per_month} />
-              <TextInput label="Go-live date" name="go_live_date" type="date" value={s.go_live_date} onChange={set('go_live_date')} error={err.go_live_date} hint="Leave accrues from here (or joining)." />
-              <TextInput label="Half-day below (hours)" name="half_day_hours" type="number" step="0.25" value={s.half_day_hours} onChange={set('half_day_hours')} error={err.half_day_hours} hint="Fewer hours than this = absent. From this up to a full day = half day." />
-              <TextInput label="Full day (hours)" name="full_day_hours" type="number" step="0.25" value={s.full_day_hours} onChange={set('full_day_hours')} error={err.full_day_hours} hint="This many hours or more = present. Also fills the punch dial." />
-            </div>
-            <div className="grid sm:grid-cols-2 gap-4 mt-4">
+              </Card>
+            </>}
+            {tab === 'attendance' && <>
+              <Card title="Office hours and late marks" hint="When the day starts and ends, and when a punch-in counts as late.">
+            <div className="grid sm:grid-cols-2 gap-4 ">
               <TextInput label="Office opens" name="office_start" type="time" value={(s.office_start || '10:00').slice(0, 5)} onChange={set('office_start')} hint="Punching in after this is a late mark." />
               <TextInput label="Office closes" name="office_end" type="time" value={(s.office_end || '19:00').slice(0, 5)} onChange={set('office_end')} error={err.office_end} hint="Used for days before tracking started." />
               <TextInput label="Late buffer (minutes)" name="late_buffer_minutes" type="number" value={s.late_buffer_minutes ?? 60} onChange={set('late_buffer_minutes')} error={err.late_buffer_minutes} hint="Later than this always needs a reason." />
@@ -256,6 +303,24 @@ export default function Settings() {
               <TextInput label="Grace (minutes)" name="grace_minutes" type="number" value={s.grace_minutes ?? 15} onChange={set('grace_minutes')} hint="Punching in this many minutes after opening is not a late mark." />
               <TextInput label="Short Saturday ends" name="short_day_end" type="time" value={(s.short_day_end || '14:00').slice(0, 5)} onChange={set('short_day_end')} hint="Leave on these days counts as half a day." />
             </div>
+              </Card>
+              <Card title="Day length and leave" hint="How many hours make a full or half day, and how much paid leave is earned.">
+            <div className="grid sm:grid-cols-2 gap-4">
+              <TextInput label="Paid leave per month" name="leave_per_month" type="number" step="0.25" value={s.leave_per_month} onChange={set('leave_per_month')} error={err.leave_per_month} />
+              <TextInput label="Go-live date" name="go_live_date" type="date" value={s.go_live_date} onChange={set('go_live_date')} error={err.go_live_date} hint="Leave accrues from here (or joining)." />
+              <TextInput label="Half-day below (hours)" name="half_day_hours" type="number" step="0.25" value={s.half_day_hours} onChange={set('half_day_hours')} error={err.half_day_hours} hint="Fewer hours than this = absent. From this up to a full day = half day." />
+              <TextInput label="Full day (hours)" name="full_day_hours" type="number" step="0.25" value={s.full_day_hours} onChange={set('full_day_hours')} error={err.full_day_hours} hint="This many hours or more = present. Also fills the punch dial." />
+            </div>
+              </Card>
+              <Card title="Working days" hint="Weekly offs and Saturday rules.">
+            <Field label="Weekly offs">
+              <div className="flex flex-wrap gap-1.5">
+                {DAY_SHORT.map((d, i) => (
+                  <button key={d} type="button" onClick={() => toggleDay(i)} aria-pressed={s.week_offs.includes(i)}
+                    className={`min-w-[52px] h-11 rounded-xl text-[14px] font-medium border transition-colors ${s.week_offs.includes(i) ? 'bg-navy text-white border-navy dark:bg-cobalt dark:border-cobalt' : 'bg-surface border-line text-muted hover:text-ink'}`}>{d}</button>
+                ))}
+              </div>
+            </Field>
             <div className="grid sm:grid-cols-3 gap-4 mt-4">
               <Select label="Saturdays" name="saturday_rule" value={s.saturday_rule} onChange={set('saturday_rule')} hint="Leave as before to keep using the short Saturdays and weekly offs below.">
                 <option value="">As before</option>
@@ -275,25 +340,18 @@ export default function Settings() {
                 ); })}
               </div>
             </Field>
-            <div className="mt-5 rounded-2xl bg-surface-2 px-4 py-3 space-y-3">
-              <h3 className="font-semibold text-[15px]">Punch checks</h3>
+              </Card>
+              <Card title="Punch checks" hint="Extra checks that stop fake punches.">
+            <div className="space-y-4 mt-3">
               <Field label="Office internet addresses (optional)" htmlFor="office_ips" error={err.office_ips} hint="One per line, e.g. 203.0.113.10 or 203.0.113.0/24. Office punches from any other network (like mobile data) still go through and are flagged in Approvals for you to check. Work from home and client visits skip this. Leave empty to skip this check.">
                 <textarea id="office_ips" className="input py-2.5 min-h-[76px] font-mono text-[14px]" value={s.office_ips_text} onChange={set('office_ips_text')} placeholder="203.0.113.10" />
               </Field>
               <TextInput label="Fastest believable travel (km/h)" name="max_travel_kmph" type="number" value={s.max_travel_kmph} onChange={set('max_travel_kmph')} error={err.max_travel_kmph} hint="A punch that would need faster travel from the last punch is refused as a faked location." />
             </div>
-            <Field label="Weekly offs" className="mt-4">
-              <div className="flex flex-wrap gap-1.5">
-                {DAY_SHORT.map((d, i) => (
-                  <button key={d} type="button" onClick={() => toggleDay(i)} aria-pressed={s.week_offs.includes(i)}
-                    className={`min-w-[52px] h-11 rounded-xl text-[14px] font-medium border transition-colors ${s.week_offs.includes(i) ? 'bg-navy text-white border-navy dark:bg-cobalt dark:border-cobalt' : 'bg-surface border-line text-muted hover:text-ink'}`}>{d}</button>
-                ))}
-              </div>
-            </Field>
-          </div>
-          <div className="pt-5 border-t border-line/70">
-            {/* Sign-off: each company writes its own closing words. There are no default words: an empty box prints nothing. */}
-            <h2 className="section-title">Sign-off on documents</h2>
+              </Card>
+            </>}
+            {tab === 'docs' && <>
+              <Card title="Sign-off on documents">
             <p className="hint !mt-0.5">Your own closing words, for example “Yours sincerely,” or “Best regards,”. Write {'{company}'} where your company’s name should go. Nothing is printed from an empty box.</p>
             <Field label="HR letters" htmlFor="sign_off_letter" className="mt-3" hint={`Printed above the signature on offer, experience and other letters. The first line is normal, the next lines are bold. Example: ${SIGN_OFF_EXAMPLES.letter.replace('\n', ' / ')}`}>
               <textarea id="sign_off_letter" className="input py-2.5 min-h-[72px]" maxLength={300} value={s.sign_off_letter || ''} onChange={set('sign_off_letter')} />
@@ -302,20 +360,22 @@ export default function Settings() {
               <textarea id="sign_off_email" className="input py-2.5 min-h-[72px]" maxLength={300} value={s.sign_off_email || ''} onChange={set('sign_off_email')} />
             </Field>
             <TextInput label="Note at the bottom of salary slips" name="sign_off_payslip" className="mt-3" maxLength={160} value={s.sign_off_payslip || ''} onChange={set('sign_off_payslip')} hint={`Example: ${SIGN_OFF_EXAMPLES.payslip}`} />
-          </div>
-          <div className="pt-5 border-t border-line/70">
-            <h2 className="section-title">On-boarding email</h2>
+              </Card>
+              <Card title="On-boarding email">
             <p className="hint !mt-0.5">Sent when you welcome a new employee. You can edit it each time. Placeholders: {'{first_name} {name} {employee_id} {email} {joining_date} {designation} {company} {app_link}'}</p>
             <TextInput label="Subject" name="onboarding_subject" className="mt-3" value={s.onboarding_subject || ''} onChange={set('onboarding_subject')} />
             <Field label="Message" htmlFor="onboarding_body" className="mt-3"><textarea id="onboarding_body" className="input py-2.5 min-h-[180px]" value={s.onboarding_body || ''} onChange={set('onboarding_body')} placeholder={ONBOARDING_DEFAULT} /></Field>
-          </div>
-          <button className="btn-primary w-full sm:w-auto" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
-        </form>
-
-        <WorkModes />
-        {/* Billing is hidden for the main company (Perpetual): it is never billed. */}
-        {!access?.company?.is_default && <BillingSection />}
-        <section className="card overflow-hidden self-start">
+              </Card>
+            </>}
+            {showSave && (
+              <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] lg:bottom-3 z-10 card !rounded-2xl px-4 py-3 flex flex-wrap items-center gap-3 shadow-lg">
+                <p className="hidden sm:block flex-1 min-w-[160px] text-[13px] text-muted">Changes on every section are saved together.</p>
+                <button className="btn-primary w-full sm:w-auto min-w-[170px]" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
+              </div>
+            )}
+          </form>
+          {tab === 'offices' && <div className="space-y-5">
+        <section className="card overflow-hidden ">
           <div className="flex items-center justify-between px-5 pt-5 pb-2"><h2 className="section-title">Office locations</h2><button className="btn-outline !min-h-[40px] text-sm" onClick={() => setOffice({ name: '', lat: '', lng: '', radius_m: 150, active: true })}><Plus className="w-4 h-4" />Add</button></div>
           {!offices.data ? <div className="p-5"><SkeletonRows rows={2} /></div> : offices.data.length === 0 ? <EmptyState icon={Building2} title="No offices yet">Add at least one office so employees can punch in. Stand in the office and tap “Use my current location”.</EmptyState> : (
             <ul className="divide-y divide-line/60">
@@ -334,7 +394,10 @@ export default function Settings() {
           )}
         </section>
 
-        <section className="card overflow-hidden self-start">
+        <WorkModes />
+          </div>}
+          {tab === 'holidays' && (
+        <section className="card overflow-hidden ">
           <div className="flex items-center justify-between px-5 pt-5 pb-3"><h2 className="section-title">Holidays</h2><button className="btn-outline !min-h-[40px] text-sm" onClick={() => setHolImport(true)}><FileSpreadsheet className="w-4 h-4" />Upload calendar</button></div>
           <form onSubmit={addHoliday} className="px-5 pb-4 grid grid-cols-[1fr_auto] sm:grid-cols-[150px_1fr_auto] gap-2 items-end">
             <TextInput label="Date" name="hol-date" type="date" value={hol.date} onChange={(e) => setHol((h) => ({ ...h, date: e.target.value }))} className="col-span-2 sm:col-span-1" />
@@ -353,6 +416,9 @@ export default function Settings() {
             </ul>
           )}
         </section>
+          )}
+          {tab === 'billing' && !access?.company?.is_default && <BillingSection />}
+        </div>
       </div>
       <ImportDialog open={holImport} onClose={() => setHolImport(false)} title="Upload holiday calendar" subtitle="Add a whole year of holidays from an Excel file." noun="holiday"
         templateName="Holiday-calendar-template.xlsx" makeTemplate={async () => (await import('../../lib/importers.js')).holidayTemplate(new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0))}

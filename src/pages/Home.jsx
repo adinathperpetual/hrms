@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { BarChart, Bar, XAxis, ResponsiveContainer, Tooltip, AreaChart, Area, Cell } from 'recharts';
-import { Bell, LogIn, LogOut, CheckCircle2, CalendarHeart, Cake, ArrowUpRight, Plane, Navigation } from 'lucide-react';
+import { Bell, LogIn, LogOut, CheckCircle2, CalendarHeart, Cake, ArrowUpRight, Plane, Navigation, ClockAlert, Hourglass } from 'lucide-react';
 import PunchDial from '../components/PunchDial.jsx';
+import AttendanceRequestForm from '../components/AttendanceRequestForm.jsx';
 import Modal from '../components/Modal.jsx';
 import { PushBanner } from '../components/PushAlerts.jsx';
 import { Field } from '../components/ui.jsx';
@@ -41,8 +42,13 @@ function LocationPill({ geo, near }) {
   );
 }
 
-function PunchHero({ me, settings, offices, today, row, attendance, onPunched }) {
+function PunchHero({ me, settings, offices, today, row, attendance, onPunched, canRequest }) {
   const toast = useToast();
+  // "Forgot to punch out": already left the office, so HR approves the time they left.
+  const [forgot, setForgot] = useState(false);
+  const [outFailed, setOutFailed] = useState(false);
+  const pendingOut = useAsync(() => (row?.in_time && !row?.out_time && canRequest ? api.listAttendanceChanges({ employeeId: me.id, status: 'pending' }) : Promise.resolve([])), [row?.id, row?.out_time, canRequest]);
+  const waitingOut = (pendingOut.data || []).find((x) => x.work_date === today && x.request_type === 'missed_punch');
   const geo = useGeolocation(true);
   const near = geo.status === 'ok' ? nearestOffice(geo.lat, geo.lng, geo.accuracy, offices) : null;
   const modes = useAsync(() => api.listWorkModes(), []);
@@ -88,7 +94,10 @@ function PunchHero({ me, settings, offices, today, row, attendance, onPunched })
       vibrate(120);
       if (/^LATE_REASON_REQUIRED:/.test(e?.message || '')) { setNeedReason(true); setSheet(true); setErr(friendlyError(e)); }
       else if (sheet) setErr(friendlyError(e));
-      else toast.error(state === 'out' ? 'Couldn’t punch out' : 'Couldn’t punch in', { detail: friendlyError(e) });
+      else {
+        if (state === 'out') setOutFailed(true);
+        toast.error(state === 'out' ? 'Couldn’t punch out' : 'Couldn’t punch in', { detail: friendlyError(e) + (state === 'out' && canRequest ? ' Already left? Use “Forgot to punch out”.' : '') });
+      }
     } finally { setBusy(false); }
   };
   const submitSheet = (e) => {
@@ -118,7 +127,9 @@ function PunchHero({ me, settings, offices, today, row, attendance, onPunched })
         </div>
         <div className="py-5 sm:py-6"><PunchDial inTime={row?.in_time} outTime={row?.out_time} fullDayHours={officeHours(settings, today)} halfDayHours={officeHours(settings, today) / 2} pulse={pulse} /></div>
         <div className="flex flex-col items-center gap-3">
-          {state !== 'done' ? (
+          {state === 'out' && waitingOut ? (
+            <div className="flex items-center gap-2 text-[#F6CF6B] font-medium min-h-[54px] text-center"><Hourglass className="w-5 h-5 shrink-0" />Punch-out at {waitingOut.out_time?.slice(0, 5)} sent to HR for approval</div>
+          ) : state !== 'done' ? (
             <motion.button whileTap={{ scale: 0.97 }} onClick={() => (state === 'in' ? openSheet() : punch())} disabled={busy}
               className={`btn !min-h-[54px] w-full max-w-xs !rounded-2xl text-[16px] font-semibold ${state === 'in' ? 'bg-cobalt hover:bg-cobalt-500 text-white shadow-[0_10px_30px_-8px_rgba(29,78,216,0.8)]' : 'bg-white text-navy hover:bg-white/90'}`}>
               {state === 'in' ? <LogIn className="w-5 h-5" /> : <LogOut className="w-5 h-5" />}
@@ -126,6 +137,12 @@ function PunchHero({ me, settings, offices, today, row, attendance, onPunched })
             </motion.button>
           ) : (
             <div className="flex items-center gap-2 text-[#7FE0B5] font-medium min-h-[54px]"><CheckCircle2 className="w-5 h-5" />See you tomorrow, {me.full_name.split(' ')[0]}</div>
+          )}
+          {state === 'out' && !waitingOut && canRequest && (
+            <button type="button" onClick={() => setForgot(true)}
+              className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl text-[14px] font-medium ${outFailed ? 'bg-half/20 text-[#F6CF6B]' : 'text-white/75 hover:text-white hover:bg-white/10'}`}>
+              <ClockAlert className="w-4 h-4" />Forgot to punch out? Already left the office
+            </button>
           )}
           <p className="text-white/60 text-[14px] text-center min-h-[20px]">
             {row?.in_time
@@ -136,6 +153,7 @@ function PunchHero({ me, settings, offices, today, row, attendance, onPunched })
           </p>
         </div>
       </div>
+      {forgot && <AttendanceRequestForm open onClose={() => setForgot(false)} date={today} row={row} type="missed_punch" onDone={() => { setOutFailed(false); pendingOut.reload?.(); onPunched(); }} />}
       <Modal open={sheet} onClose={() => setSheet(false)} title="Where are you working today?" subtitle={`Office hours ${isShortSaturday(today, settings) ? '10:00 am – 2:00 pm (short Saturday)' : '10:00 am – 7:00 pm'}`}
         footer={<><button type="button" className="btn-ghost" onClick={() => setSheet(false)}>Cancel</button><button form="punch-form" className="btn-primary min-w-[150px]" disabled={busy}><LogIn className="w-4 h-4" />{busy ? 'Punching in…' : 'Punch in'}</button></>}>
         <form id="punch-form" onSubmit={submitSheet} className="space-y-3 pb-2">
@@ -222,7 +240,7 @@ export default function Home() {
 
       <div className="grid gap-4 lg:gap-5 lg:grid-cols-12">
         {showAttendance && <div className="lg:col-span-7 lg:row-span-2">
-          {att.loading && !att.data ? <Skeleton className="h-[560px] !rounded-3xl" /> : <PunchHero me={me} settings={settings} offices={offices} today={today} row={todayRow} attendance={att.data} onPunched={att.reload} />}
+          {att.loading && !att.data ? <Skeleton className="h-[560px] !rounded-3xl" /> : <PunchHero me={me} settings={settings} offices={offices} today={today} row={todayRow} attendance={att.data} onPunched={att.reload} canRequest={hasFeature(features, 'regularisation')} />}
         </div>}
 
         {/* This month */}

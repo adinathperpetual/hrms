@@ -33,8 +33,8 @@ export const hasTemplate = (tpl) => !!tpl && ((tpl.kind === 'pdf' && tpl.pdf) ||
  */
 export function templateArea(tpl, pageSize, pageIndex = 0) {
   const [W, H] = pageSize;
-  // A Word letterhead keeps its proportions (scaled to the page width); a PDF letterhead is stretched to the page
-  const k = tpl.kind === 'pdf' ? H / (tpl.page?.h || H) : W / (tpl.page?.w || W);
+  // Every letterhead keeps its proportions: it is scaled to the page width, never stretched.
+  const k = W / (tpl.page?.w || W);
   const zone = (pageIndex > 0 && tpl.rest) || tpl.first || {};
   const top = tpl.adjust?.top ?? zone.top ?? tpl.margins?.top ?? 72;
   const bottom = tpl.adjust?.bottom ?? zone.bottom ?? tpl.margins?.bottom ?? 72;
@@ -48,12 +48,26 @@ export function templateArea(tpl, pageSize, pageIndex = 0) {
 export async function drawTemplate(doc, page, tpl, pageIndex = 0) {
   const { width: W, height: H } = page.getSize();
   if (tpl.kind === 'pdf') {
+    // The uploaded page itself is placed on the document, so it looks exactly as uploaded.
     const c = cache(doc);
+    const pw = tpl.page?.w || W, ph = tpl.page?.h || H, k = W / pw;
+    const same = Math.abs(ph * k - H) < 2; // same shape as the document page (e.g. both A4)
     if (!c.pdf) {
       const bytes = Uint8Array.from(atob(tpl.pdf), (ch) => ch.charCodeAt(0));
-      [c.pdf] = await doc.embedPdf(bytes, [0]);
+      if (same) [c.pdf] = await doc.embedPdf(bytes, [0]);
+      else {
+        // Another page size (e.g. US Letter): the top half stays at the top and the bottom half at
+        // the bottom, both at the same scale, so nothing is stretched.
+        const { PDFDocument } = await import('pdf-lib');
+        const src = (await PDFDocument.load(bytes)).getPage(0);
+        const mid = Math.min(ph / 2, H / k / 2);
+        c.pdf = { top: await doc.embedPage(src, { left: 0, right: pw, bottom: ph - mid, top: ph }), bottom: await doc.embedPage(src, { left: 0, right: pw, bottom: 0, top: mid }), mid };
+      }
     }
-    page.drawPage(c.pdf, { x: 0, y: 0, width: W, height: H });
+    if (c.pdf.top) {
+      page.drawPage(c.pdf.top, { x: 0, y: H - c.pdf.mid * k, width: W, height: c.pdf.mid * k });
+      page.drawPage(c.pdf.bottom, { x: 0, y: 0, width: W, height: c.pdf.mid * k });
+    } else page.drawPage(c.pdf, { x: 0, y: 0, width: W, height: H });
     return templateArea(tpl, [W, H], pageIndex);
   }
   const src = tpl.page || { w: W, h: H };

@@ -478,8 +478,8 @@ function demoApi() {
       if (a?.override_status) throw new DemoError('This day has already been decided.');
       if (type === 'missed_punch') {
         if (!a?.in_time || a.out_time) throw new DemoError('This day does not have a missing punch-out.');
-        if (date >= today) throw new DemoError('For today, just punch out on the Home screen.');
         if (!outTime) throw new DemoError('Enter the time you left.');
+        if (date === today && outTime > new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date())) throw new DemoError('The time you left can’t be later than now.');
       }
       db.areq = db.areq || [];
       if (db.areq.some((x) => x.employee_id === uid() && x.work_date === date && x.status === 'pending')) throw new DemoError('You already have a request waiting for this day.');

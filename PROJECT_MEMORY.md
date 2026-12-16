@@ -180,3 +180,10 @@ Conventions:
 - `audit_logs` (attendance, request, leave, salary and billing decisions). Billing: `companies.subscription_status`, trial 14 days for new companies, `saas_invoices` with GST, owner actions Extend trial / Mark paid; expired companies are read-only.
 - Selfie capture, company-link sign-up and self-serve trial sign-up were dropped on Nikhil's word (11 Dec 2026).
 
+
+## 16 Dec 2026 — Android app, alerts, compliance
+- Android app (Capacitor 7, `android/`): package `com.perpetualinv.com` (matches the Firebase app), name "Perpetual Capital Advisors Pvt Ltd". It opens the live site (`server.url`), so data and web changes are shared with no app update. User agent ends with `PerpetualHRMSApp`; the site removes its service worker inside the app (needed for the native bridge).
+- Build: `.github/workflows/android.yml` (Groovy Gradle) → release "android" and https://adinathperpetual.github.io/hrms/app/Perpetual-Capital-HRMS.apk. Icons from the uploaded logo (∞ mark for launcher/notification, full logo on splash). The app is blocked while Developer options / USB debugging are on. Debug-signed until a signing key is added (secrets ANDROID_KEYSTORE_*): uninstall before installing a new build.
+- Alerts in the app: Firebase (project "Pereptual-Hrms"). GitHub secret GOOGLE_SERVICES_JSON, Supabase Edge Function secret FCM_SERVICE_ACCOUNT. Devices in push_subscriptions with kind 'fcm'. Test alert confirmed working 16 Dec.
+- Compliance page (HR → Compliance), checklist in src/lib/compliance.js (Labour Codes from 21 Nov 2025). PF and ESIC switched OFF for Perpetual (turn on in Compliance when registered); payroll has no PF/ESIC deductions yet.
+- Forgot-to-punch-out request for today; letterhead PDF/picture placed exactly; Settings and Documents split into sections.

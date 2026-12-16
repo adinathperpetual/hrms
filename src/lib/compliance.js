@@ -50,8 +50,8 @@ export const COMPANY_ITEMS = [
   { key: 'regs_bonus', group: 'registers', name: 'Bonus register', law: 'Code on Wages 2019, Part IV', freq: 'yearly' },
   { key: 'regs_accidents', group: 'registers', name: 'Accident and dangerous occurrence register', law: 'OSH Code 2020', freq: 'as_needed' },
   // Filings
-  { key: 'ret_pf', group: 'returns', name: 'PF contribution and ECR', law: 'Code on Social Security 2020', freq: 'monthly', hint: 'By the 15th of the next month.' },
-  { key: 'ret_esic', group: 'returns', name: 'ESIC contribution', law: 'Code on Social Security 2020', freq: 'monthly', hint: 'By the 15th of the next month.' },
+  { key: 'ret_pf', needs: 'pf', group: 'returns', name: 'PF contribution and ECR', law: 'Code on Social Security 2020', freq: 'monthly', hint: 'By the 15th of the next month.' },
+  { key: 'ret_esic', needs: 'esic', group: 'returns', name: 'ESIC contribution', law: 'Code on Social Security 2020', freq: 'monthly', hint: 'By the 15th of the next month.' },
   { key: 'ret_pt', group: 'returns', name: 'Professional Tax payment and return', law: 'State Professional Tax Act', freq: 'monthly' },
   { key: 'ret_lwf', group: 'returns', name: 'Labour Welfare Fund contribution', law: 'State Labour Welfare Fund Act', freq: 'half_yearly', hint: 'Maharashtra: for June and December.' },
   { key: 'ret_tds', group: 'returns', name: 'TDS on salary (Form 24Q)', law: 'Income-tax Act', freq: 'yearly', hint: 'Quarterly return; keep the four acknowledgements for the year.' },
@@ -72,9 +72,9 @@ export const EMPLOYEE_ITEMS = [
   { key: 'emp_nda', group: 'joining', name: 'Confidentiality agreement signed', law: 'Company policy', freq: 'once' },
   { key: 'emp_posh_ack', group: 'joining', name: 'POSH and company policies acknowledged', law: 'POSH Act 2013', freq: 'once' },
   // PF, ESIC, gratuity
-  { key: 'emp_pf_form11', group: 'social', name: 'PF declaration (Form 11) and UAN', law: 'Code on Social Security 2020', freq: 'once' },
-  { key: 'emp_pf_nomination', group: 'social', name: 'PF nomination (Form 2 / e-nomination)', law: 'Code on Social Security 2020', freq: 'once' },
-  { key: 'emp_esic', group: 'social', name: 'ESIC declaration and e-Pehchan card', law: 'Code on Social Security 2020', freq: 'once', hint: 'For employees within the ESIC wage limit; mark Not needed for others.' },
+  { key: 'emp_pf_form11', needs: 'pf', group: 'social', name: 'PF declaration (Form 11) and UAN', law: 'Code on Social Security 2020', freq: 'once' },
+  { key: 'emp_pf_nomination', needs: 'pf', group: 'social', name: 'PF nomination (Form 2 / e-nomination)', law: 'Code on Social Security 2020', freq: 'once' },
+  { key: 'emp_esic', needs: 'esic', group: 'social', name: 'ESIC declaration and e-Pehchan card', law: 'Code on Social Security 2020', freq: 'once', hint: 'For employees within the ESIC wage limit; mark Not needed for others.' },
   { key: 'emp_gratuity_nomination', group: 'social', name: 'Gratuity nomination (Form F)', law: 'Code on Social Security 2020, ch. V', freq: 'once', hint: 'Fixed-term employees qualify for gratuity after 1 year.' },
   // Tax
   { key: 'emp_tax_regime', group: 'tax', name: 'Tax regime choice and investment proofs (Form 12BB)', law: 'Income-tax Act', freq: 'yearly' },
@@ -84,14 +84,27 @@ export const EMPLOYEE_ITEMS = [
   { key: 'exit_fnf', group: 'exit', name: 'Full and final settlement paid', law: 'Code on Wages 2019, sec 17(2)', freq: 'once', exit: true, hint: 'Within 2 working days of leaving.' },
   { key: 'exit_relieving', group: 'exit', name: 'Relieving and experience letters given', law: 'Company practice', freq: 'once', exit: true },
   { key: 'exit_gratuity', group: 'exit', name: 'Gratuity paid (if due)', law: 'Code on Social Security 2020, ch. V', freq: 'once', exit: true, hint: 'Within 30 days of becoming payable.' },
-  { key: 'exit_pf', group: 'exit', name: 'PF exit date updated', law: 'Code on Social Security 2020', freq: 'once', exit: true },
+  { key: 'exit_pf', needs: 'pf', group: 'exit', name: 'PF exit date updated', law: 'Code on Social Security 2020', freq: 'once', exit: true },
 ];
 
 export const FREQ_LABEL = { once: 'One time', monthly: 'Every month', half_yearly: 'Every 6 months', yearly: 'Every year', renew: 'Renew when due', as_needed: 'Keep up to date' };
 export const STATUS = { pending: 'To do', done: 'Done', na: 'Not needed' };
 
-/** Items for one employee: exit items only once they have left. */
-export const itemsFor = (employee) => EMPLOYEE_ITEMS.filter((i) => !i.exit || employee?.active === false);
+// PF and ESIC can be switched off while they don't apply (e.g. a small team). The switch is
+// the company's PF / ESIC registration item: "Not needed" = off. Turning it back on brings
+// back the monthly filings and the employee forms; nothing saved is lost.
+export const SCHEMES = [
+  { key: 'pf', item: 'reg_epf', label: 'Provident Fund (PF)', hint: 'Compulsory from 20 employees. Shows PF filings and Form 11 / nomination for each employee.' },
+  { key: 'esic', item: 'reg_esic', label: 'ESIC', hint: 'Compulsory from 10 employees in notified areas. Shows ESIC filings and declarations.' },
+];
+/** Which schemes apply, from the company's own rows (missing row = applies). */
+export const activeSchemes = (companyRecords = []) => Object.fromEntries(SCHEMES.map((s) => [s.key, companyRecords.find((r) => r.item_key === s.item)?.status !== 'na']));
+const applies = (item, schemes) => !item.needs || !schemes || schemes[item.needs] !== false;
+
+/** Company items that apply now. */
+export const companyItems = (schemes) => COMPANY_ITEMS.filter((i) => applies(i, schemes));
+/** Items for one employee: exit items only once they have left; PF / ESIC items only while they apply. */
+export const itemsFor = (employee, schemes) => EMPLOYEE_ITEMS.filter((i) => (!i.exit || employee?.active === false) && applies(i, schemes));
 
 /** "Done" share of the items that apply (items marked Not needed don't count). */
 export function progress(items, records) {

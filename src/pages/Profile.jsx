@@ -24,6 +24,8 @@ export default function Profile() {
   const changes = useAsync(() => api.listProfileChanges({ employeeId: me.id }), [me.id]);
   // My joining, PF / ESIC and tax forms (read-only; HR keeps them up to date).
   const myForms = useAsync(() => api.listCompliance({ employeeId: me.id }), [me.id]);
+  // PF / ESIC forms show once HR has started them for this person (while they don't apply, they stay hidden).
+  const myItems = itemsFor(me).filter((i) => !i.needs || (myForms.data || []).some((r) => r.item_key === i.key && r.status !== 'na'));
   const pending = (changes.data || []).find((c) => c.status === 'pending');
   const [chg, setChg] = useState(null);
   const [proof, setProof] = useState(null);
@@ -101,9 +103,9 @@ export default function Profile() {
 
       {hasFeature(features, 'compliance') && myForms.data && (
         <div className="mt-5">
-          <div className="flex items-center justify-between gap-3 mb-3"><h2 className="section-title">My forms and documents</h2><span className="text-[13px] text-muted num">{progress(itemsFor(me), myForms.data).pct}% complete</span></div>
+          <div className="flex items-center justify-between gap-3 mb-3"><h2 className="section-title">My forms and documents</h2><span className="text-[13px] text-muted num">{progress(myItems, myForms.data).pct}% complete</span></div>
           <p className="hint !mt-0 mb-3">Forms the law needs from you (PF, ESIC, gratuity nomination, tax). If something is still “To do”, give it to HR.</p>
-          <ComplianceList items={itemsFor(me)} groups={EMPLOYEE_GROUPS} records={myForms.data} readOnly />
+          <ComplianceList items={myItems} groups={EMPLOYEE_GROUPS} records={myForms.data} readOnly />
         </div>
       )}
 

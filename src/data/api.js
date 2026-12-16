@@ -78,6 +78,8 @@ function liveApi() {
   // The signed-in person's company. Files they upload are saved in a folder named
   // after it, because the database only lets each company read its own folder.
   let companyId = null;
+  // Upload folder for the company: "<company id>/" (the storage rules check the first folder name).
+  const folder = () => (companyId ? `${companyId}/` : '');
   // The signed-in person's employee record id (HR can read everyone's alerts, so
   // "my alerts" must filter on it).
   let meId = null;

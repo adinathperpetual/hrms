@@ -15,6 +15,18 @@ import { DocPreview } from '../../components/DocViewer.jsx';
 
 const fileName = (letter) => `${letter.title.replace(/[^\w]+/g, '-')}-${letter.to.emp_code}-${letter.date}.pdf`;
 
+const StepNo = ({ n }) => <span className="w-7 h-7 rounded-full bg-cobalt-50 dark:bg-cobalt/15 text-cobalt dark:text-cobalt-300 text-[13px] font-semibold flex items-center justify-center shrink-0 num">{n}</span>;
+/** One numbered part of the "new document" form. */
+function Step({ n, title, hint, children }) {
+  return (
+    <section className="card p-5 sm:p-6">
+      <h2 className="section-title flex items-center gap-2.5"><StepNo n={n} />{title}</h2>
+      {hint && <p className="hint !mt-1">{hint}</p>}
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
+
 export default function Documents() {
   const { me, settings } = useApp();
   const brand = useBrand();
@@ -32,6 +44,8 @@ export default function Documents() {
   const [edited, setEdited] = useState(false);
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [kind, setKind] = useState('all');
+  const [q, setQ] = useState('');
 
   const type = letterType(typeId);
   const people = (emps.data || []).filter((e) => e.active || e.id === empId);
@@ -78,6 +92,13 @@ export default function Documents() {
 
   const setF = (k) => (e) => setFields((f) => ({ ...f, [k]: e.target.value }));
   const byId = new Map((emps.data || []).map((e) => [e.id, e]));
+  // Issued documents, one section per document type, filtered by type and search.
+  const groups = useMemo(() => {
+    const words = q.trim().toLowerCase();
+    const list = (docs.data || []).filter((d) => (kind === 'all' || d.doc_type === kind) && (!words || `${byId.get(d.employee_id)?.full_name || ''} ${d.title}`.toLowerCase().includes(words)));
+    const types = [...LETTER_TYPES, { id: '__other', name: 'Other' }];
+    return types.map((t) => [t, list.filter((d) => (t.id === '__other' ? !LETTER_TYPES.some((x) => x.id === d.doc_type) : d.doc_type === t.id))]).filter(([, l]) => l.length);
+  }, [docs.data, kind, q, emps.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
@@ -87,45 +108,50 @@ export default function Documents() {
 
       {tab === 'new' ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-          <section className="card p-5 sm:p-6 space-y-4 self-start">
-            <div>
-              <div className="label">Document</div>
+          <div className="space-y-5 self-start">
+            <Step n={1} title="Document type" hint="Which letter do you want to create?">
               <div className="grid grid-cols-2 gap-2">
                 {LETTER_TYPES.map((t) => (
                   <button key={t.id} type="button" onClick={() => setTypeId(t.id)} aria-pressed={typeId === t.id}
                     className={`min-h-[48px] px-3 py-2 rounded-xl border text-left text-[14px] font-medium transition-colors ${typeId === t.id ? 'border-cobalt bg-cobalt-50 text-cobalt dark:bg-cobalt/15 dark:text-cobalt-300' : 'border-line hover:bg-surface-2'}`}>{t.name}</button>
                 ))}
               </div>
-            </div>
-            <Select label="Employee" name="doc-emp" value={empId} onChange={(e) => setEmpId(e.target.value)}>
-              <option value="">Choose…</option>
-              {people.map((e) => <option key={e.id} value={e.id}>{e.full_name} ({e.emp_code})</option>)}
-            </Select>
+            </Step>
+            <Step n={2} title="Employee" hint="The letter is addressed to this person.">
+              <Select label="Employee" name="doc-emp" value={empId} onChange={(e) => setEmpId(e.target.value)}>
+                <option value="">Choose…</option>
+                {people.map((e) => <option key={e.id} value={e.id}>{e.full_name} ({e.emp_code})</option>)}
+              </Select>
+            </Step>
             {emp && (
               <>
-                <div className="grid sm:grid-cols-2 gap-4">
-                  {type.fields.map((fd) => fd.type === 'select' ? (
-                    <Select key={fd.key} label={fd.label} name={fd.key} value={fields[fd.key] ?? ''} onChange={setF(fd.key)}>{fd.options.map((o) => <option key={o}>{o}</option>)}</Select>
-                  ) : fd.type === 'textarea' ? (
-                    <Field key={fd.key} label={fd.label} htmlFor={fd.key} className="sm:col-span-2"><textarea id={fd.key} className="input py-2.5 min-h-[72px]" value={fields[fd.key] ?? ''} onChange={setF(fd.key)} placeholder={fd.placeholder} /></Field>
-                  ) : (
-                    <TextInput key={fd.key} label={fd.label} name={fd.key} type={fd.type} inputMode={fd.type === 'number' ? 'decimal' : undefined} value={fields[fd.key] ?? ''} onChange={setF(fd.key)} placeholder={fd.placeholder} />
-                  ))}
-                  <TextInput label="Letter date" name="doc-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-                </div>
-                <div className="grid sm:grid-cols-2 gap-4 pt-4 border-t border-line/70">
-                  <TextInput label="Signed by" name="sign-name" value={sign.name} onChange={(e) => setSign((x) => ({ ...x, name: e.target.value }))} />
-                  <TextInput label="Signatory designation" name="sign-des" value={sign.designation} onChange={(e) => setSign((x) => ({ ...x, designation: e.target.value }))} />
-                </div>
+                <Step n={3} title="Letter details" hint={`What goes into the ${type.name.toLowerCase()}.`}>
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    {type.fields.map((fd) => fd.type === 'select' ? (
+                      <Select key={fd.key} label={fd.label} name={fd.key} value={fields[fd.key] ?? ''} onChange={setF(fd.key)}>{fd.options.map((o) => <option key={o}>{o}</option>)}</Select>
+                    ) : fd.type === 'textarea' ? (
+                      <Field key={fd.key} label={fd.label} htmlFor={fd.key} className="sm:col-span-2"><textarea id={fd.key} className="input py-2.5 min-h-[72px]" value={fields[fd.key] ?? ''} onChange={setF(fd.key)} placeholder={fd.placeholder} /></Field>
+                    ) : (
+                      <TextInput key={fd.key} label={fd.label} name={fd.key} type={fd.type} inputMode={fd.type === 'number' ? 'decimal' : undefined} value={fields[fd.key] ?? ''} onChange={setF(fd.key)} placeholder={fd.placeholder} />
+                    ))}
+                    <TextInput label="Letter date" name="doc-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+                  </div>
+                </Step>
+                <Step n={4} title="Signed by" hint="Filled from the selected employee; change it if someone else signs.">
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <TextInput label="Name" name="sign-name" value={sign.name} onChange={(e) => setSign((x) => ({ ...x, name: e.target.value }))} />
+                    <TextInput label="Designation" name="sign-des" value={sign.designation} onChange={(e) => setSign((x) => ({ ...x, designation: e.target.value }))} />
+                  </div>
+                </Step>
               </>
             )}
-          </section>
+          </div>
 
-          <section className="card p-5 sm:p-6 self-start">
+          <section className="card p-5 sm:p-6 self-start lg:sticky lg:top-4">
             {!emp ? <EmptyState icon={FileText} title="Choose an employee">Pick a document type and an employee. The letter text is filled in for you, and you can edit it before downloading.</EmptyState> : (
               <>
                 <div className="flex items-center justify-between gap-3 mb-2">
-                  <h2 className="section-title">Letter text</h2>
+                  <h2 className="section-title flex items-center gap-2.5"><StepNo n={5} />Letter text</h2>
                   {edited && <button className="btn-ghost !min-h-[36px] text-sm" onClick={() => setEdited(false)}><RotateCcw className="w-4 h-4" />Refill from template</button>}
                 </div>
                 <p className="hint !mt-0 mb-3">Edit freely. A line starting with “## ” becomes a heading. Subject: <b className="text-ink">{letter.subject}</b> · Ref {letter.refNo}</p>
@@ -139,21 +165,34 @@ export default function Documents() {
           </section>
         </div>
       ) : (
-        <section className="card overflow-hidden">
-          {!docs.data ? <div className="p-5"><SkeletonRows rows={4} /></div> : docs.data.length === 0 ? (
-            <EmptyState icon={FolderOpen} title="No documents yet" action={<button className="btn-primary" onClick={() => setTab('new')}>Create a document</button>}>Letters you create are kept here so you can download them again.</EmptyState>
-          ) : (
-            <ul className="divide-y divide-line/60">
-              {docs.data.map((d) => { const e = byId.get(d.employee_id); return (
-                <li key={d.id} className="flex items-center gap-3 px-5 py-3 min-h-[64px]">
-                  <Avatar name={e?.full_name || '?'} size={36} />
-                  <div className="flex-1 min-w-0"><div className="font-medium truncate">{d.title}</div><div className="text-[13px] text-muted truncate">{e?.full_name} · {fmtDate(d.issued_on)} · Ref {d.data?.letter?.refNo}</div></div>
-                  <button className="btn-icon" onClick={() => redownload(d)} aria-label={`Download ${d.title}`}><Download className="w-5 h-5" /></button>
-                </li>
-              ); })}
-            </ul>
-          )}
-        </section>
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2 items-center">
+            <input className="input !w-full sm:!w-64" placeholder="Search name or title" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search documents" />
+            <div className="flex flex-wrap gap-1.5">
+              {[{ id: 'all', name: 'All' }, ...LETTER_TYPES].filter((t) => t.id === 'all' || (docs.data || []).some((d) => d.doc_type === t.id)).map((t) => {
+                const n = t.id === 'all' ? docs.data?.length || 0 : (docs.data || []).filter((d) => d.doc_type === t.id).length;
+                return <button key={t.id} type="button" aria-pressed={kind === t.id} onClick={() => setKind(t.id)}
+                  className={`h-10 px-3 rounded-xl text-[14px] font-medium border transition-colors ${kind === t.id ? 'bg-navy text-white border-navy dark:bg-cobalt dark:border-cobalt' : 'bg-surface border-line text-muted hover:text-ink'}`}>{t.name} <span className="opacity-70 num">{n}</span></button>;
+              })}
+            </div>
+          </div>
+          {!docs.data ? <div className="card p-5"><SkeletonRows rows={4} /></div> : docs.data.length === 0 ? (
+            <div className="card"><EmptyState icon={FolderOpen} title="No documents yet" action={<button className="btn-primary" onClick={() => setTab('new')}>Create a document</button>}>Letters you create are kept here so you can download them again.</EmptyState></div>
+          ) : groups.length === 0 ? <div className="card"><EmptyState icon={FolderOpen} title="Nothing matches">Try another name or type.</EmptyState></div> : groups.map(([t, list]) => (
+            <section key={t.id} className="card overflow-hidden">
+              <div className="px-5 pt-4 pb-2 flex items-center justify-between"><h2 className="section-title">{t.name}</h2><span className="text-[13px] text-muted num">{list.length}</span></div>
+              <ul className="divide-y divide-line/60 border-t border-line/70">
+                {list.map((d) => { const e = byId.get(d.employee_id); return (
+                  <li key={d.id} className="flex items-center gap-3 px-5 py-3 min-h-[64px]">
+                    <Avatar name={e?.full_name || '?'} size={36} />
+                    <div className="flex-1 min-w-0"><div className="font-medium truncate">{e?.full_name || 'Former employee'}</div><div className="text-[13px] text-muted truncate">{d.title} · {fmtDate(d.issued_on)} · Ref {d.data?.letter?.refNo}</div></div>
+                    <button className="btn-icon" onClick={() => redownload(d)} aria-label={`Download ${d.title}`}><Download className="w-5 h-5" /></button>
+                  </li>
+                ); })}
+              </ul>
+            </section>
+          ))}
+        </div>
       )}
 
       <Modal open={!!preview} onClose={() => setPreview(null)} wide title={`${type.name} — preview`} subtitle={emp?.full_name}

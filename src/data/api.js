@@ -180,7 +180,8 @@ function liveApi() {
     async saveHoliday(h) { return unwrap(await sb.from('holidays').upsert({ date: h.date, name: h.name }).select().single()); },
     async deleteHoliday(date) { unwrap(await sb.from('holidays').delete().eq('date', date)); },
     async saveHolidays(list) { return unwrap(await sb.from('holidays').upsert(list.map((h) => ({ date: h.date, name: h.name }))).select()); },
-    async listEmployees() { return all(() => sb.from('employees').select('*').order('emp_code')); },
+    // A settings admin is never shown on staff lists (Employees, attendance, payroll, documents).
+    async listEmployees() { return (await all(() => sb.from('employees').select('*').order('emp_code'))).filter((e) => e.role !== 'settings_admin' || e.id === meId); },
     // A manager's direct reports: name and job only (no salary, no KYC).
     async myTeam() { return unwrap(await sb.rpc('my_team')); },
     async saveEmployee(e) {

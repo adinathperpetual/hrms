@@ -7,6 +7,8 @@ import ComplianceList from '../../components/ComplianceList.jsx';
 import { useAsync } from '../../components/hooks.js';
 import { PageHeader, Segmented, Select, ErrorNote, SkeletonRows, EmptyState, Avatar } from '../../components/ui.jsx';
 import { api } from '../../data/api.js';
+import { useApp } from '../../components/AppContext.jsx';
+import { isSettingsAdminRole } from '../../lib/roles.js';
 import { useState } from 'react';
 import { COMPANY_GROUPS, EMPLOYEE_GROUPS, itemsFor, companyItems, progress, LAW_BASIS, SCHEMES, activeSchemes } from '../../lib/compliance.js';
 import { Toggle } from '../../components/ui.jsx';
@@ -19,7 +21,10 @@ function Bar({ pct }) {
 
 export default function Compliance() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'employees' ? 'employees' : 'company';
+  // A settings admin sees only the company checklist, never employees' forms.
+  const { me } = useApp();
+  const companyOnly = isSettingsAdminRole(me?.role);
+  const tab = params.get('tab') === 'employees' && !companyOnly ? 'employees' : 'company';
   const empId = params.get('emp') || '';
   const go = (next) => setParams({ tab: 'employees', ...next }, { replace: true });
   const emps = useAsync(() => api.listEmployees(), []);
@@ -46,8 +51,8 @@ export default function Compliance() {
   return (
     <div>
       <PageHeader title="Compliance" subtitle={`Labour-law registrations, registers, filings and employee forms (${LAW_BASIS}). Attach the proof to each item.`} />
-      <Segmented id="cmp-tab" value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} className="mb-4"
-        options={[{ value: 'company', label: 'Company' }, { value: 'employees', label: 'Employees' }]} />
+      {!companyOnly && <Segmented id="cmp-tab" value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} className="mb-4"
+        options={[{ value: 'company', label: 'Company' }, { value: 'employees', label: 'Employees' }]} />}
       <ErrorNote error={emps.error || recs.error} onRetry={() => { emps.reload(); recs.reload(); }} />
       {!recs.data || !emps.data ? <div className="card p-5"><SkeletonRows rows={5} /></div> : tab === 'company' ? (
         <>

@@ -17,6 +17,7 @@ A **new installation** runs these in the Supabase SQL Editor, one after the othe
 13. `2026-12-16_forgot_punch_out.sql` ("Forgot to punch out?": ask HR to add today's punch-out after leaving the office)
 14. `2026-12-16_compliance.sql` (labour-law compliance checklist for the company and each employee, with files)
 15. `2026-12-16_app_push.sql` (alerts in the Android app through Firebase)
+16. `2026-12-16_settings_admin.sql` (the Settings admin role: company set-up only, no staff data)
 
 Then add the first user with role `admin` and the HRMS owner (see the setup guide).
 

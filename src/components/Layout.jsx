@@ -6,7 +6,7 @@ import NotificationBell from './NotificationBell.jsx';
 import { Avatar } from './ui.jsx';
 import { useApp } from './AppContext.jsx';
 import { IS_DEMO } from '../data/api.js';
-import { isHrRole, roleLabel } from '../lib/roles.js';
+import { isHrRole, isSettingsAdminRole, SETTINGS_ADMIN_PAGES, roleLabel } from '../lib/roles.js';
 import { pageAllowed } from '../lib/features.js';
 
 // Menus show only the pages this company has switched on (see lib/features.js).
@@ -59,11 +59,17 @@ function Sidebar({ me, pending, onSignOut }) {
     <aside className="hidden lg:flex fixed inset-y-0 left-0 w-[264px] flex-col bg-navy text-white z-30">
       <NavLink to="/" className="block px-5 pt-6 pb-5 rounded-xl" aria-label="Home" title="Go to Home"><Logo light size={36} /></NavLink>
       <nav className="flex-1 overflow-y-auto px-3 pb-4 sidebar-scroll" aria-label="Main">
-        <div className="space-y-0.5">{allowed(features, ME_NAV).map((n) => <SideLink key={n.to} item={n} />)}{me?.role === 'manager' && <SideLink item={TEAM_LINK} />}</div>
+        <div className="space-y-0.5">{allowed(features, isSettingsAdminRole(me?.role) ? ME_NAV.filter((n) => n.to === '/policies' || n.to === '/profile') : ME_NAV).map((n) => <SideLink key={n.to} item={n} />)}{me?.role === 'manager' && <SideLink item={TEAM_LINK} />}</div>
         {isHr && (
           <>
             <div className="mt-6 mb-2 px-3 text-[13px] text-white/40 font-medium">HR desk</div>
             <div className="space-y-0.5">{allowed(features, HR_NAV).map((n) => <SideLink key={n.to} item={n} badge={n.to === '/hr/leave' ? pending : 0} />)}</div>
+          </>
+        )}
+        {isSettingsAdminRole(me?.role) && (
+          <>
+            <div className="mt-6 mb-2 px-3 text-[13px] text-white/40 font-medium">Company set-up</div>
+            <div className="space-y-0.5">{allowed(features, HR_NAV.filter((n) => SETTINGS_ADMIN_PAGES.includes(n.to))).map((n) => <SideLink key={n.to} item={n} />)}</div>
           </>
         )}
         {access?.is_platform_admin && (
@@ -78,7 +84,7 @@ function Sidebar({ me, pending, onSignOut }) {
           <Avatar name={me?.full_name} size={36} />
           <div className="flex-1 min-w-0">
             <div className="text-sm font-semibold truncate">{me?.full_name}</div>
-            <div className="text-xs text-white/50 truncate">{isHr ? roleLabel(me?.role) : me?.designation}</div>
+            <div className="text-xs text-white/50 truncate">{isHr || isSettingsAdminRole(me?.role) ? roleLabel(me?.role) : me?.designation}</div>
           </div>
           <NotificationBell light />
           <button onClick={onSignOut} className="btn-icon !text-white/60 hover:!text-white hover:!bg-white/10" aria-label="Sign out" title="Sign out"><LogOut className="w-[18px] h-[18px]" /></button>
@@ -92,7 +98,9 @@ function TabBar({ me }) {
   const { features } = useApp();
   const isHr = isHrRole(me?.role); // HR and the admin both see the HR desk
   const byPath = (to) => ME_NAV.find((n) => n.to === to);
-  const tabs = allowed(features, isHr
+  const tabs = allowed(features, isSettingsAdminRole(me?.role)
+    ? [{ to: '/hr/settings', label: 'Settings', icon: Settings, match: '/hr/settings' }, { to: '/hr/compliance', label: 'Compliance', icon: ShieldCheck, match: '/hr/compliance' }, byPath('/policies'), byPath('/profile')].filter(Boolean)
+    : isHr
     ? [byPath('/'), { to: '/hr', label: 'HR desk', icon: Briefcase, match: '/hr' }, byPath('/leave'), byPath('/payslips'), byPath('/profile')]
     : [...ME_NAV.filter((n) => !n.hideTab), ...(me?.role === 'manager' ? [TEAM_LINK] : [])]);
   const { pathname } = useLocation();

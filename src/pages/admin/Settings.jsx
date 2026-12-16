@@ -15,6 +15,7 @@ import { api, friendlyError } from '../../data/api.js';
 import { DAY_SHORT, fmtDate, dayName, todayIST } from '../../lib/dates.js';
 import { isEmail, isIpRange } from '../../lib/validate.js';
 import { SIGN_OFF_EXAMPLES } from '../../lib/signOff.js';
+import { isSettingsAdminRole } from '../../lib/roles.js';
 import * as importers from '../../lib/importers.js';
 
 export const ONBOARDING_DEFAULT = `Dear {first_name},
@@ -142,7 +143,7 @@ export default function Settings() {
   // On phones the section list scrolls sideways: keep the open section in view.
   useEffect(() => { document.querySelector('[data-settings-tab][aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' }); }, [tab]);
   const go = (key) => { setParams({ tab: key }, { replace: true }); window.scrollTo?.({ top: 0 }); };
-  const { settings, reloadBase, access } = useApp();
+  const { settings, reloadBase, access, me } = useApp();
   const toast = useToast();
   const [s, setS] = useState({ ...settings, short_saturdays: settings.short_saturdays || [1, 3], letterhead_fields: settings.letterhead_fields || [], payslip_fields: settings.payslip_fields || [], app_name: settings.app_name || DEFAULT_APP_NAME, logo_data: settings.logo_data || '', week_offs: settings.week_offs || [0],
     // Punch checks: office internet addresses are edited as one per line.
@@ -227,7 +228,7 @@ export default function Settings() {
       <div className="lg:grid lg:grid-cols-[230px_1fr] lg:gap-6 items-start">
         <nav aria-label="Settings sections" className="lg:sticky lg:top-4 -mx-4 px-4 lg:mx-0 lg:px-0 mb-4 lg:mb-0 overflow-x-auto">
           <ul className="flex lg:flex-col gap-1.5 min-w-max lg:min-w-0">
-            {TABS.filter((t) => t.key !== 'billing' || !access?.company?.is_default).map((t) => (
+            {TABS.filter((t) => t.key !== 'billing' || (!access?.company?.is_default && !isSettingsAdminRole(me?.role))).map((t) => (
               <li key={t.key}>
                 <button type="button" data-settings-tab onClick={() => go(t.key)} aria-current={tab === t.key ? 'page' : undefined}
                   className={`w-full flex items-center gap-2.5 min-h-[44px] px-3.5 rounded-xl text-left text-[14px] font-medium transition-colors ${tab === t.key ? 'bg-navy text-white dark:bg-cobalt' : 'text-muted hover:text-ink hover:bg-surface-2'}`}>
@@ -417,7 +418,7 @@ export default function Settings() {
           )}
         </section>
           )}
-          {tab === 'billing' && !access?.company?.is_default && <BillingSection />}
+          {tab === 'billing' && !access?.company?.is_default && !isSettingsAdminRole(me?.role) && <BillingSection />}
         </div>
       </div>
       <ImportDialog open={holImport} onClose={() => setHolImport(false)} title="Upload holiday calendar" subtitle="Add a whole year of holidays from an Excel file." noun="holiday"

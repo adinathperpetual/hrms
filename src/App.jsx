@@ -19,7 +19,7 @@ import { DEFAULT_SETTINGS } from './lib/attendance.js';
 import { useTheme } from './components/hooks.js';
 import { BrandProvider, useBrand, setInstallCompany } from './components/Brand.jsx';
 import { refreshPush, forgetPushOnSignOut } from './lib/push.js';
-import { isHrRole } from './lib/roles.js';
+import { isHrRole, isSettingsAdminRole, SETTINGS_ADMIN_PAGES } from './lib/roles.js';
 import { ALL_ON, pageAllowed } from './lib/features.js';
 
 const Today = lazy(() => import('./pages/admin/Today.jsx'));
@@ -137,13 +137,15 @@ function Shell({ initialRecovery, initialAuthError }) {
   // A page whose feature is switched off for this company sends the person back to Home.
   const on = (path, el) => (pageAllowed(base.features, path) ? el : <Navigate to="/" replace />);
   const hr = (el, path) => (isHr && (!path || pageAllowed(base.features, path)) ? <Suspense fallback={<PageSkeleton />}>{el}</Suspense> : <Navigate to="/" replace />);
+  // Settings and Compliance (company part) are also open to the settings admin.
+  const setup = (el, path) => ((isHr || (isSettingsAdminRole(base.me.role) && SETTINGS_ADMIN_PAGES.includes(path))) && pageAllowed(base.features, path) ? <Suspense fallback={<PageSkeleton />}>{el}</Suspense> : <Navigate to="/" replace />);
 
   return (
     <AppProvider value={{ ...base, reloadBase: loadBase, refreshPending, theme, setTheme, signOut }}>
       <HashRouter>
         <Routes>
           <Route element={<Layout onSignOut={signOut} pending={pending} />}>
-            <Route index element={<Home />} />
+            <Route index element={isSettingsAdminRole(base.me.role) ? <Navigate to="/hr/settings" replace /> : <Home />} />
             <Route path="attendance" element={on('/attendance', <MyAttendance />)} />
             <Route path="leave" element={on('/leave', <Leave />)} />
             <Route path="payslips" element={on('/payslips', <Payslips />)} />
@@ -156,8 +158,8 @@ function Shell({ initialRecovery, initialAuthError }) {
             <Route path="hr/leave" element={hr(<LeaveApprovals />, '/hr/leave')} />
             <Route path="hr/payroll" element={hr(<Payroll />, '/hr/payroll')} />
             <Route path="hr/documents" element={hr(<Documents />, '/hr/documents')} />
-            <Route path="hr/compliance" element={hr(<Compliance />, '/hr/compliance')} />
-            <Route path="hr/settings" element={hr(<SettingsPage />)} />
+            <Route path="hr/compliance" element={setup(<Compliance />, '/hr/compliance')} />
+            <Route path="hr/settings" element={setup(<SettingsPage />, '/hr/settings')} />
             <Route path="owner" element={isOwner ? <Suspense fallback={<PageSkeleton />}><Companies /></Suspense> : <Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

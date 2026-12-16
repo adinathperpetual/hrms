@@ -37,6 +37,12 @@ jobs:
           # Private key: used only by the build script that makes each company's install
           # file (name and logo). It is not put into the app.
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      - name: Android app file on the website (faster to download than GitHub releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/app
+          gh release download android -p 'Perpetual-Capital-HRMS.apk' -D dist/app --clobber || echo "No Android app built yet"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

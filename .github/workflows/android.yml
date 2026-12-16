@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # to rebuild the website, which also serves the app file
 
 concurrency:
   group: android
@@ -107,3 +108,5 @@ jobs:
         run: |
           gh release view android >/dev/null 2>&1 || gh release create android --title "Android app" --notes "Install on Android: open this page on the phone, tap Perpetual-Capital-HRMS.apk, then allow installing from this source." --latest=false
           gh release upload android Perpetual-Capital-HRMS.apk --clobber
+          # Put the new file on the website too: https://<owner>.github.io/hrms/app/Perpetual-Capital-HRMS.apk
+          gh workflow run deploy.yml --ref main --repo "$GITHUB_REPOSITORY"

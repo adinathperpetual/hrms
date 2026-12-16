@@ -4,6 +4,7 @@
 # Signing: with the secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
 # and ANDROID_KEY_PASSWORD it makes a signed release build (needed for the Play Store and for
 # installing updates over an older version). Without them it makes a debug build for testing.
+# Alerts: the secret GOOGLE_SERVICES_JSON (the file from Firebase) turns on Firebase alerts.
 name: Android app
 
 on:
@@ -49,8 +50,19 @@ jobs:
           '
           if [ -f logo-1024.png ]; then node scripts/android-icons.mjs logo-1024.png; fi
       - name: Web files and plugins
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           mkdir -p dist && echo '<!doctype html><title>HRMS</title>' > dist/index.html
+          # Alerts need the Firebase file (secret GOOGLE_SERVICES_JSON). Without it the alerts
+          # plugin is left out, so the app still works (the bell inside the app only).
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            node -e 'const j=JSON.parse(require("fs").readFileSync("android/app/google-services.json","utf8")); if(!j.client?.some(c=>c.client_info?.android_client_info?.package_name==="com.perpetualcapital.hrms")) { console.error("google-services.json is not for com.perpetualcapital.hrms"); process.exit(1); } console.log("Firebase alerts: on")'
+          else
+            echo "Firebase alerts: off (no GOOGLE_SERVICES_JSON secret)"
+            npm uninstall --no-save @capacitor/push-notifications
+          fi
           npx cap sync android
       - name: Build
         env:

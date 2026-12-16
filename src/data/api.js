@@ -256,6 +256,8 @@ function liveApi() {
       unwrap(await sb.rpc('save_push_subscription', { p_endpoint: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth, p_user_agent: userAgent || null }));
     },
     async deletePushSubscription(endpoint) { unwrap(await sb.rpc('delete_push_subscription', { p_endpoint: endpoint })); },
+    // Android app: its Firebase token (stored as endpoint 'fcm:<token>').
+    async saveAppPushToken(token, device) { unwrap(await sb.rpc('save_app_push_token', { p_token: token, p_device: device || null })); },
     async sendTestPush() { unwrap(await sb.rpc('send_test_push')); },
     async listCompanyDocs() { return unwrap(await sb.from('company_documents').select('*').order('category').order('title')); },
     async uploadCompanyDoc({ file, title, category, onboarding }) {
@@ -575,6 +577,7 @@ function demoApi() {
     async pushPublicKey() { return null; },
     async savePushSubscription() {},
     async deletePushSubscription() {},
+    async saveAppPushToken() {},
     async sendTestPush() {},
     // Demo: no request log is kept, so the list is empty.
     async listRequestLog() { await wait(80); return []; },

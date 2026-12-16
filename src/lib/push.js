@@ -10,6 +10,50 @@
 // and on iPhone or iPad only after the HRMS is added to the Home Screen (Apple's rule).
 import { api } from '../data/api.js';
 
+// ---- Inside the Android app: alerts come through Google's Firebase, not web push ----
+// The plugin is only in app builds made with a Firebase setup (see .github/workflows/android.yml).
+const cap = () => window.Capacitor;
+const inApp = () => !!cap()?.isNativePlatform?.();
+const appPush = () => (cap()?.isPluginAvailable?.('PushNotifications') ? cap().Plugins.PushNotifications : null);
+const TOKEN_KEY = 'hrms-app-push-token';
+const savedToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } };
+const keepToken = (t) => { try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch { /* fine */ } };
+async function appToken(P) {
+  // register() answers through events: wait for the token (or an error), up to 20 seconds.
+  return new Promise((resolve, reject) => {
+    const subs = [];
+    const done = (fn, v) => { subs.forEach((h) => h.then?.((x) => x.remove()).catch?.(() => {})); fn(v); };
+    subs.push(P.addListener('registration', (t) => done(resolve, t.value)));
+    subs.push(P.addListener('registrationError', (e) => done(reject, new Error(e?.error || 'This phone could not register for alerts.'))));
+    setTimeout(() => done(reject, new Error('This phone did not answer. Check the internet connection and try again.')), 20000);
+    P.register().catch((e) => done(reject, e));
+  });
+}
+async function appState() {
+  const P = appPush();
+  if (!P) return 'unavailable';
+  const { receive } = await P.checkPermissions();
+  if (receive === 'denied') return 'blocked';
+  return receive === 'granted' && savedToken() ? 'on' : 'off';
+}
+async function appEnable() {
+  const P = appPush();
+  if (!P) throw new Error('Alerts are not set up in this version of the app.');
+  let { receive } = await P.checkPermissions();
+  if (receive !== 'granted') ({ receive } = await P.requestPermissions());
+  if (receive !== 'granted') throw new Error('Notifications are not allowed. Allow them for this app in the phone’s Settings → Apps → Notifications.');
+  await P.createChannel?.({ id: 'hrms_alerts', name: 'HRMS alerts', description: 'Approvals, requests and reminders', importance: 4, visibility: 1, vibration: true }).catch(() => {});
+  const token = await appToken(P);
+  await api.saveAppPushToken(token, 'Android app');
+  keepToken(token);
+}
+async function appDisable() {
+  const t = savedToken();
+  if (t) await api.deletePushSubscription('fcm:' + t).catch(() => {});
+  keepToken(null);
+  await appPush()?.unregister?.().catch(() => {});
+}
+
 const ua = () => navigator.userAgent || '';
 export const isIOS = () => /iphone|ipad|ipod/i.test(ua()) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 export const isInstalled = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -52,6 +96,7 @@ async function publicKey() {
 //   'off'          can be turned on
 //   'on'           alerts reach this device
 export async function pushState() {
+  if (inApp()) return appState();
   if (!(await publicKey())) return 'unavailable';
   if (isIOS() && !isInstalled()) return 'ios-install';
   if (!supported()) return 'unsupported';
@@ -65,6 +110,7 @@ export async function pushState() {
 
 // Turn alerts on for this device. Must be called from a button press (browsers insist).
 export async function enablePush() {
+  if (inApp()) return appEnable();
   const key = await publicKey();
   if (!key) throw new Error('Phone and desktop alerts are not set up yet.');
   const answer = await Notification.requestPermission();
@@ -79,6 +125,7 @@ export async function enablePush() {
 
 // Turn alerts off for this device.
 export async function disablePush() {
+  if (inApp()) return appDisable();
   if (!supported()) return;
   const sub = await (await registration()).pushManager.getSubscription().catch(() => null);
   if (!sub) return;
@@ -89,6 +136,11 @@ export async function disablePush() {
 // After someone signs in on a device that already has alerts on, tie the device to them.
 export async function refreshPush() {
   try {
+    if (inApp()) {
+      const P = appPush();
+      if (!P || !savedToken() || (await P.checkPermissions()).receive !== 'granted') return;
+      const t = await appToken(P); keepToken(t); await api.saveAppPushToken(t, 'Android app'); return;
+    }
     if (!supported() || Notification.permission !== 'granted' || !(await publicKey())) return;
     const sub = await (await registration()).pushManager.getSubscription();
     if (sub) await api.savePushSubscription(sub.toJSON(), deviceName());
@@ -98,6 +150,11 @@ export async function refreshPush() {
 // Before signing out: stop this device getting the person's alerts. Quick, never blocks sign-out.
 export async function forgetPushOnSignOut() {
   try {
+    if (inApp()) {
+      const t = savedToken();
+      if (t) await Promise.race([api.deletePushSubscription('fcm:' + t), new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
+      keepToken(null); return;
+    }
     if (!supported()) return;
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = await reg?.pushManager.getSubscription();

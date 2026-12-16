@@ -63,6 +63,16 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
+          # Google's copy of Maven Central first: Maven Central sometimes refuses GitHub's build servers.
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'GRADLE'
+          def mirror = { h -> h.maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' } }
+          allprojects {
+            buildscript { repositories { mirror(delegate) } }
+            repositories { mirror(delegate) }
+          }
+          settingsEvaluated { s -> s.pluginManagement.repositories { mirror(delegate) } }
+          GRADLE
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             ./gradlew --no-daemon assembleRelease \

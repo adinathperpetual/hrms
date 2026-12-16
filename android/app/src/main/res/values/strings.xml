@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">Perpetual Capital Advisors Pvt Ltd</string>
     <string name="title_activity_main">Perpetual Capital Advisors Pvt Ltd</string>
-    <string name="package_name">com.perpetualcapital.hrms</string>
-    <string name="custom_url_scheme">com.perpetualcapital.hrms</string>
+    <string name="package_name">com.perpetualinv.com</string>
+    <string name="custom_url_scheme">com.perpetualinv.com</string>
 </resources>

@@ -4,7 +4,7 @@ android {
     namespace "com.perpetualcapital.hrms"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.perpetualcapital.hrms"
+        applicationId "com.perpetualinv.com"  // must match the Android app registered in Firebase
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode((System.getenv("APP_VERSION_CODE") ?: "1") as Integer)

@@ -64,6 +64,20 @@ const EMP_FIELDS = ['emp_code', 'full_name', 'email', 'mobile', 'dob', 'joining_
 
 // ---------------------------------------------------------------- live
 function liveApi() {
+  // PAN, Aadhaar, bank account and IFSC are stored encrypted (migration 2026-12-19_kyc_encryption).
+  // The database decrypts them only for the person themselves and for their company's HR / admins.
+  // Before that change is live these calls fail, and the plain columns are used as before.
+  const KYC_KEYS = ['pan', 'aadhaar', 'bank_account', 'ifsc'];
+  const pickKyc = (k) => Object.fromEntries(KYC_KEYS.filter((key) => k?.[key] != null).map((key) => [key, k[key]]));
+  const kycFor = async (id) => {
+    if (!id) return {};
+    const { data, error } = await sb.rpc('employee_kyc', { p_emp: id });
+    return error ? {} : pickKyc(data);
+  };
+  const companyKyc = async () => {
+    const { data, error } = await sb.rpc('company_kyc');
+    return new Map(error ? [] : (data || []).map((k) => [k.employee_id, pickKyc(k)]));
+  };
   const sb = createClient(URL_, KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
   const unwrap = ({ data, error }) => { if (error) throw error; return data; };
   async function all(build) {
@@ -105,7 +119,7 @@ function liveApi() {
       const row = unwrap(await sb.from('employees').select('*').eq('user_id', user.id).maybeSingle());
       companyId = row?.company_id || null;
       meId = row?.id || null;
-      return row;
+      return row ? { ...row, ...(await kycFor(row.id)) } : row;
     },
     // What this login may use: is it the HRMS owner, and which company and feature
     // switches it has. If the database is older than the multi-company change,
@@ -182,15 +196,26 @@ function liveApi() {
     async saveHolidays(list) { return unwrap(await sb.from('holidays').upsert(list.map((h) => ({ date: h.date, name: h.name }))).select()); },
     // Hidden people (employees.hidden) and settings admins are never on staff lists
     // (Employees, attendance, payroll, documents, compliance); a person still sees their own record.
-    async listEmployees() { return (await all(() => sb.from('employees').select('*').order('emp_code'))).filter((e) => (!e.hidden && e.role !== 'settings_admin') || e.id === meId); },
+    async listEmployees() {
+      const list = (await all(() => sb.from('employees').select('*').order('emp_code'))).filter((e) => (!e.hidden && e.role !== 'settings_admin') || e.id === meId);
+      // PAN, Aadhaar, bank account and IFSC are stored encrypted; HR and admins get them back here
+      // (everyone else gets an empty list, so nothing is added for them).
+      const kyc = await companyKyc();
+      return kyc.size ? list.map((e) => (kyc.has(e.id) ? { ...e, ...kyc.get(e.id) } : e)) : list;
+    },
     // A manager's direct reports: name and job only (no salary, no KYC).
     async myTeam() { return unwrap(await sb.rpc('my_team')); },
     async saveEmployee(e) {
       const row = blankToNull(Object.fromEntries(EMP_FIELDS.map((k) => [k, e[k]])));
-      row.pan = row.pan ? row.pan.toUpperCase() : null;
-      row.aadhaar = row.aadhaar ? String(row.aadhaar).replace(/\s/g, '') : null;
+      // KYC numbers: an empty box is sent as '' so the database clears that number
+      // (null would mean "leave it as it is"). The database stores them encrypted.
+      row.pan = row.pan ? row.pan.toUpperCase() : '';
+      row.aadhaar = row.aadhaar ? String(row.aadhaar).replace(/\s/g, '') : '';
+      row.bank_account = row.bank_account ? String(row.bank_account).replace(/\s/g, '') : '';
+      row.ifsc = row.ifsc ? row.ifsc.toUpperCase() : '';
       row.email = row.email.trim().toLowerCase();
-      return unwrap(e.id ? await sb.from('employees').update(row).eq('id', e.id).select().single() : await sb.from('employees').insert(row).select().single());
+      const saved = unwrap(e.id ? await sb.from('employees').update(row).eq('id', e.id).select().single() : await sb.from('employees').insert(row).select().single());
+      return { ...saved, ...(await kycFor(saved.id)) };
     },
     async listAttendance({ from, to, employeeId } = {}) {
       return all(() => { let q = sb.from('attendance').select('*').order('work_date'); if (from) q = q.gte('work_date', from); if (to) q = q.lte('work_date', to); if (employeeId) q = q.eq('employee_id', employeeId); return q; });

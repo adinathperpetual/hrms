@@ -133,10 +133,11 @@ select pg_temp.ok((decide_day((select id from attendance where employee_id = '22
 
 -- ---------------------------------------------------------------- KYC
 update employees set ifsc = 'hdfc0001234', aadhaar = '123412349876', uan = '100200300400' where id = '22222222-0000-0000-0000-0000000000e2';
-select pg_temp.ok((select ifsc = 'HDFC0001234' and aadhaar_last4 = '9876' from employees where id = '22222222-0000-0000-0000-0000000000e2'), 'HR saves KYC; IFSC upper-cased, Aadhaar last 4 filled');
-select pg_temp.fails($$update employees set ifsc = 'HDFC1234' where id = '22222222-0000-0000-0000-0000000000e2'$$, 'employees_kyc_chk', 'bad IFSC is refused');
+-- (Since 19 Dec the numbers are stored encrypted; employee_kyc() reads them back.)
+select pg_temp.ok((select public.employee_kyc(id) ->> 'ifsc' = 'HDFC0001234' and aadhaar_last4 = '9876' from employees where id = '22222222-0000-0000-0000-0000000000e2'), 'HR saves KYC; IFSC upper-cased, Aadhaar last 4 filled');
+select pg_temp.fails($$update employees set ifsc = 'HDFC1234' where id = '22222222-0000-0000-0000-0000000000e2'$$, 'IFSC must look like', 'bad IFSC is refused');
 select pg_temp.as_user('22222222-0000-0000-0000-0000000000a2');
-select pg_temp.ok((select ifsc from employees where id = '22222222-0000-0000-0000-0000000000e2') = 'HDFC0001234', 'employee sees their own KYC');
+select pg_temp.ok(public.employee_kyc('22222222-0000-0000-0000-0000000000e2') ->> 'ifsc' = 'HDFC0001234', 'employee sees their own KYC');
 
 -- ---------------------------------------------------------------- audit log
 select pg_temp.as_user('22222222-0000-0000-0000-0000000000a1');

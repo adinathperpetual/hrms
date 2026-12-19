@@ -20,11 +20,7 @@ select pg_temp.as_user(null);
 select pg_temp.ok(public.push_public_key() is null, 'no key yet: the switch stays hidden');
 
 -- Stand-ins for Vault and pg_net.
-create schema if not exists vault;
-create table vault.secrets (name text primary key, secret text);
-create view vault.decrypted_secrets as select name, secret as decrypted_secret from vault.secrets;
-create function vault.create_secret(p_secret text, p_name text) returns uuid
-language sql as $$ insert into vault.secrets values (p_name, p_secret); select gen_random_uuid() $$;
+-- (Vault's stand-in comes from 00_supabase_stub.sql.)
 -- One-time setup: the sender's address and contact; the password is made inside the database.
 select pg_temp.ok(public.push_setup('https://example.test/functions/v1/send-push', 'https://example.test/hrms/') = 'ready', 'setup runs');
 select pg_temp.ok((select length(decrypted_secret) from vault.decrypted_secrets where name = 'hrms_push_hook') = 64, 'a 64-character random password was made');
@@ -111,4 +107,4 @@ select pg_temp.ok((select public.push_sender_config()->>'hrms_push_private') = '
 reset role;
 
 drop schema net cascade;
-drop schema vault cascade;
+delete from vault.secrets where name like 'hrms_push%';

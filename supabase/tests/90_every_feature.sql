@@ -182,7 +182,7 @@ select pg_temp.t('anon', 'signed out: no attendance', $q$ select count(*) = 0 fr
 
 -- ============================================================== who sees what
 select pg_temp.t('e1', 'staff: sees only their own record', $q$ select count(*) = 1 from public.employees $q$);
-select pg_temp.t('e1', 'staff: sees own KYC', $q$ select pan = 'ABCDE1234F' from public.employees where email = 'staff1@demo-hrms.test' $q$);
+select pg_temp.t('e1', 'staff: sees own KYC (PAN)', $q$ select public.employee_kyc('{{e1_id}}') ->> 'pan' = 'ABCDE1234F' $q$);
 select pg_temp.t('e2', 'staff: cannot see another person''s KYC or salary', $q$ select count(*) = 0 from public.employees where email = 'staff1@demo-hrms.test' $q$);
 select pg_temp.t('mgr', 'manager: sees own record only in the staff table', $q$ select count(*) = 1 from public.employees $q$);
 select pg_temp.t('mgr', 'manager: My team lists their 3 staff', $q$ select count(*) = 3 from public.my_team() $q$);
@@ -195,6 +195,40 @@ select pg_temp.t('e1', 'staff: cannot add an employee', $q$ insert into public.e
 select pg_temp.t('e1', 'staff: sees offices and work modes', $q$ select (select count(*) from public.office_locations) = 1 and (select count(*) from public.work_modes) = 2 $q$);
 select pg_temp.t('e1', 'staff: my_access', $q$ select (public.my_access())::text $q$);
 select pg_temp.t('e1', 'staff: team birthdays', $q$ select count(*)::text from public.team_birthdays() $q$);
+
+-- ============================================================== PAN, Aadhaar, bank details (stored encrypted)
+select pg_temp.t('db', 'KYC: nothing stored in plain text', $q$
+  select pan is null and aadhaar is null and bank_account is null and ifsc is null
+     and pan_enc is not null and aadhaar_enc is not null and bank_account_enc is not null and ifsc_enc is not null
+    from public.employees where email = 'staff1@demo-hrms.test' $q$);
+select pg_temp.t('db', 'KYC: last 4 digits kept for lists', $q$
+  select aadhaar_last4 = '1234' and pan_last4 = '234F' and bank_last4 = '9012' from public.employees where email = 'staff1@demo-hrms.test' $q$);
+select pg_temp.t('db', 'KYC: the stored value does not contain the number', $q$
+  select position('ABCDE1234F' in encode(pan_enc, 'escape')) = 0 and position('123412341234' in encode(aadhaar_enc, 'escape')) = 0
+    from public.employees where email = 'staff1@demo-hrms.test' $q$);
+select pg_temp.t('db', 'KYC: the key is in Vault', $q$ select count(*) = 1 from vault.decrypted_secrets where name = 'hrms_kyc_key' $q$);
+select pg_temp.t('e1', 'KYC: staff sees own full Aadhaar and bank', $q$
+  select k ->> 'aadhaar' = '123412341234' and k ->> 'bank_account' = '123456789012' and k ->> 'ifsc' = 'HDFC0001234' from (select public.employee_kyc('{{e1_id}}') k) x $q$);
+select pg_temp.t('e2', 'KYC: other staff cannot read it', $q$ select public.employee_kyc('{{e1_id}}')::text $q$, 'error:Only the employee or HR');
+select pg_temp.t('mgr', 'KYC: manager cannot read it', $q$ select public.employee_kyc('{{e1_id}}')::text $q$, 'error:Only the employee or HR');
+select pg_temp.t('sa', 'KYC: Settings admin cannot read it', $q$ select public.employee_kyc('{{e1_id}}')::text $q$, 'error:Only the employee or HR');
+select pg_temp.t('anon', 'KYC: signed out cannot read it', $q$ select public.employee_kyc('{{e1_id}}')::text $q$, 'error');
+select pg_temp.t('hr', 'KYC: HR reads one person', $q$ select public.employee_kyc('{{e1_id}}') ->> 'pan' = 'ABCDE1234F' $q$);
+select pg_temp.t('hr', 'KYC: HR list for payroll and Employees', $q$ select count(*) = 1 and bool_and(bank_account = '123456789012') from public.company_kyc() $q$);
+select pg_temp.t('e1', 'KYC: staff gets an empty HR list', $q$ select count(*) = 0 from public.company_kyc() $q$);
+select pg_temp.t('mgr', 'KYC: manager gets an empty HR list', $q$ select count(*) = 0 from public.company_kyc() $q$);
+select pg_temp.t('db', 'KYC: find someone in another company', $q$ select coalesce((select id::text from public.employees where company_id <> '{{co}}' limit 1), 'none') $q$, 'ok', 'other_emp');
+select pg_temp.t('hr', 'KYC: HR cannot read another company''s staff', $q$
+  select case when '{{other_emp}}' = 'none' then 'skipped' else public.employee_kyc('{{other_emp}}'::uuid)::text end $q$,
+  case when (select v from t_var where k = 'other_emp') = 'none' then 'ok' else 'error:Only the employee or HR' end);
+select pg_temp.t('admin', 'KYC: editing other fields keeps the numbers', $q$
+  with x as (update public.employees set department = 'Finance' where email = 'staff1@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'KYC: numbers still there after the edit', $q$ select public.employee_kyc('{{e1_id}}') ->> 'aadhaar' = '123412341234' $q$);
+select pg_temp.t('admin', 'KYC: a wrong PAN is refused', $q$ with x as (update public.employees set pan = 'ABC12' where email = 'staff1@demo-hrms.test' returning 1) select count(*)::text from x $q$, 'error:PAN must');
+select pg_temp.t('admin', 'KYC: clear IFSC with an empty box', $q$ with x as (update public.employees set ifsc = '' where email = 'staff1@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'KYC: IFSC cleared, the rest kept', $q$ select (public.employee_kyc('{{e1_id}}') ->> 'ifsc') is null and (public.employee_kyc('{{e1_id}}') ->> 'pan') = 'ABCDE1234F' $q$);
+select pg_temp.t('admin', 'KYC: put IFSC back', $q$ with x as (update public.employees set ifsc = 'hdfc0001234' where email = 'staff1@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('db', 'KYC: database refuses any plain-text number', $q$ select count(*) = 1 from pg_constraint where conname = 'employees_kyc_sealed' $q$);
 
 -- ============================================================== punch in and out
 select pg_temp.t('admin', 'set office start after now (on time)', $q$ with x as (update public.settings set office_start = least('{{early_start}}'::time, '23:00'), office_end = '23:59' where id = 1 returning 1) select count(*) = 1 from x $q$);

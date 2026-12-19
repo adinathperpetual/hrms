@@ -99,6 +99,9 @@ select pg_temp.ok(not has_function_privilege('authenticated', 'public.alert_peop
 
 -- ---------------------------------------------------------------- missed punch-in (always on)
 -- Mon 14 Dec 2026, office starts at 10:00 (the default). HR and the manager punched in; Ezra didn't.
+-- The check skips days before the go-live date and people added after the day, so date both before it (the test may run later).
+update employees set created_at = '2026-12-01' where company_id = '33333333-0000-0000-0000-000000000001';
+update settings set go_live_date = '2026-12-01' where company_id = '33333333-0000-0000-0000-000000000001';
 insert into attendance (employee_id, work_date, in_time) values
   ('33333333-0000-0000-0000-0000000000e1', '2026-12-14', '2026-12-14 09:55+05:30'), ('33333333-0000-0000-0000-0000000000e3', '2026-12-14', '2026-12-14 09:58+05:30'),
   ('33333333-0000-0000-0000-0000000000e1', '2026-12-17', '2026-12-17 09:55+05:30'), ('33333333-0000-0000-0000-0000000000e3', '2026-12-17', '2026-12-17 09:58+05:30');

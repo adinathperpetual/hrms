@@ -1,0 +1,362 @@
+-- Every feature, as each kind of user, on a demo company.
+--
+-- What it does: makes a demo company with an owner, admin, HR, manager, staff, a Settings admin and a
+-- hidden person, then goes through every action the app sends to the database (punch in and out,
+-- late with a reason, each work mode, every kind of request and decision, leave, payroll, documents,
+-- alerts, settings, the owner's screens and the scheduled jobs). It also checks who must NOT see what.
+--
+-- Runs in two places:
+--   * npm run test:sql (throw-away local database), where it stops with an error if anything fails;
+--   * the live database, wrapped in begin ... rollback, so nothing is kept (see README in this folder).
+--     There the last select lists every check and its result.
+--
+-- Each check runs on its own, so one failure doesn't hide the rest.
+
+-- Request alerts and the request log are written by triggers that wait until the save is final.
+-- Inside one transaction (the live run) that never happens, so make them run straight away.
+set constraints all immediate;
+
+create temp table if not exists t_res (n serial, who text, label text, outcome text, detail text);
+create temp table if not exists t_var (k text primary key, v text);
+truncate t_res; truncate t_var;
+
+-- {{name}} in a check is replaced by the saved value before it runs.
+create or replace function pg_temp.fill(q text) returns text language plpgsql as $$
+declare r record;
+begin
+  for r in select k, v from t_var loop q := replace(q, '{{' || r.k || '}}', coalesce(r.v, 'null')); end loop;
+  return q;
+end $$;
+
+-- Run one check as a person ('db' = the database itself, 'anon' = signed out, otherwise a key in t_var
+-- holding that person's login id). The query returns one value: false = fail, anything else = pass.
+-- expect 'blocked' passes when the action is refused or the check returns true (signed-out reads).
+-- expect 'error:<words>' means the action must be refused with those words in the message.
+-- save_as keeps the returned value for later checks.
+create or replace function pg_temp.t(who text, label text, q text, expect text default 'ok', save_as text default null)
+returns void language plpgsql as $$
+declare res text; sql text := pg_temp.fill(q); uid text;
+begin
+  if who not in ('db', 'anon') then select v into uid from t_var where k = who; end if;
+  begin
+    if who = 'anon' then
+      perform set_config('request.jwt.claim.sub', '', true);
+      perform set_config('request.jwt.claims', json_build_object('role', 'anon')::text, true);
+      execute 'set local role anon';
+    elsif who <> 'db' then
+      perform set_config('request.jwt.claim.sub', uid, true);
+      perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+      execute 'set local role authenticated';
+    end if;
+    execute sql into res;
+    execute 'reset role';
+    perform set_config('request.jwt.claim.sub', '', true);
+    perform set_config('request.jwt.claims', '', true);
+    if expect like 'error%' then
+      insert into t_res (who, label, outcome, detail) values (who, label, 'FAIL', 'should have been refused but went through');
+    elsif res in ('false', 'f') then
+      insert into t_res (who, label, outcome, detail) values (who, label, 'FAIL', 'check returned false');
+    else
+      insert into t_res (who, label, outcome, detail) values (who, label, 'ok', left(res, 120));
+      if save_as is not null then insert into t_var values (save_as, res) on conflict (k) do update set v = excluded.v; end if;
+    end if;
+  exception when others then
+    -- the role and settings are undone with the failed step
+    if expect = 'blocked' then
+      insert into t_res (who, label, outcome, detail) values (who, label, 'ok', 'refused: ' || left(sqlerrm, 100));
+    elsif expect like 'error%' and (expect = 'error' or position(lower(substr(expect, 7)) in lower(sqlerrm)) > 0) then
+      insert into t_res (who, label, outcome, detail) values (who, label, 'ok', 'refused: ' || left(sqlerrm, 100));
+    else
+      insert into t_res (who, label, outcome, detail) values (who, label, 'FAIL', left(sqlerrm, 300));
+    end if;
+  end;
+end $$;
+
+-- Times in India, so the late / on-time checks work whenever the test runs.
+insert into t_var values
+  ('now_ist', to_char(now() at time zone 'Asia/Kolkata', 'HH24:MI')),
+  ('early_start', to_char((now() at time zone 'Asia/Kolkata') + interval '90 minutes', 'HH24:MI')),
+  ('late_start', to_char((now() at time zone 'Asia/Kolkata') - interval '150 minutes', 'HH24:MI')),
+  ('in_3h_ago', to_char((now() at time zone 'Asia/Kolkata') - interval '3 hours', 'HH24:MI:SS')),
+  ('out_1h_ago', to_char((now() at time zone 'Asia/Kolkata') - interval '1 hour', 'HH24:MI')),
+  ('today', public.today_ist()::text),
+  ('yesterday', (public.today_ist() - 1)::text),
+  ('in_7', (public.today_ist() + 7)::text), ('in_8', (public.today_ist() + 8)::text),
+  ('in_10', (public.today_ist() + 10)::text), ('in_12', (public.today_ist() + 12)::text),
+  ('in_20', (public.today_ist() + 20)::text),
+  ('month', to_char(public.today_ist(), 'YYYY-MM') || '-01');
+-- Late / on-time checks need 3 to 22 o'clock India time (the office start is moved around "now").
+insert into t_var values ('clock_ok', (extract(hour from now() at time zone 'Asia/Kolkata') between 3 and 21)::text);
+
+-- ============================================================== set-up: owner and demo company
+select pg_temp.t('db', 'owner listed as HRMS owner', $q$ with x as (insert into public.platform_admins (email) values ('owner@demo-hrms.test') on conflict do nothing returning 1) select count(*)::text from x $q$);
+select pg_temp.t('db', 'owner login made', $q$
+  with x as (insert into auth.users (id, email) values ('d0000000-0000-4000-8000-000000000001', 'owner@demo-hrms.test') returning id) select id::text from x $q$, 'ok', 'owner');
+
+select pg_temp.t('owner', 'owner: add a package', $q$
+  select (public.save_package(null, 'Demo test package', 'test', 0, 'INR', 'flat', 'monthly', 100, '{}'::jsonb, true, 99)).id::text $q$, 'ok', 'pkg');
+select pg_temp.t('owner', 'owner: add a demo company', $q$
+  select (public.create_company('Demo Test Company', 'demo-test-co', 'Dee Admin', 'admin@demo-hrms.test', 'D001', '{{pkg}}'::uuid, '{}'::jsonb, 100) -> 'company' ->> 'id') $q$, 'ok', 'co');
+select pg_temp.t('db', 'admin login made', $q$
+  with u as (insert into auth.users (id, email) values ('d0000000-0000-4000-8000-000000000002', 'admin@demo-hrms.test') returning id) select id::text from u $q$, 'ok', 'admin');
+select pg_temp.t('db', 'admin login linked to the admin record', $q$ select user_id = '{{admin}}' from public.employees where email = 'admin@demo-hrms.test' $q$);
+
+-- ============================================================== admin sets the company up
+select pg_temp.t('admin', 'admin: my_access', $q$ select (public.my_access())::text $q$);
+select pg_temp.t('admin', 'admin: save settings (week offs none, go-live 1 Jan)', $q$
+  with s as (update public.settings set week_offs = '{}', go_live_date = '2026-01-01', company_address = 'Demo address', updated_at = now()
+              where id = 1 returning 1) select count(*) = 1 from s $q$);
+select pg_temp.t('admin', 'admin: add an office', $q$
+  with x as (insert into public.office_locations (name, lat, lng, radius_m, active) values ('Demo office', 18.5204, 73.8567, 100, true) returning id) select id::text from x $q$, 'ok', 'office');
+select pg_temp.t('admin', 'admin: edit the office', $q$ with x as (update public.office_locations set radius_m = 150 where id = {{office}} returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('admin', 'admin: add a second office, then remove it', $q$
+  with x as (insert into public.office_locations (name, lat, lng) values ('Spare office', 19.0, 72.8) returning id)
+  select count(*) = 1 from x $q$);
+select pg_temp.t('admin', 'admin: remove the spare office', $q$ with x as (delete from public.office_locations where name = 'Spare office' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('admin', 'admin: add work mode Work from home', $q$
+  with x as (insert into public.work_modes (name, needs_approval, active) values ('Work from home', true, true) returning id) select id::text from x $q$, 'ok', 'wfh');
+select pg_temp.t('admin', 'admin: add work mode Client visit', $q$
+  with x as (insert into public.work_modes (name, needs_approval, active) values ('Client visit', true, true) returning id) select id::text from x $q$, 'ok', 'visit');
+select pg_temp.t('admin', 'admin: hide and show a work mode', $q$ with x as (update public.work_modes set active = true where id = {{visit}} returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('admin', 'admin: add and remove a holiday', $q$
+  with x as (insert into public.holidays (date, name) values ('{{in_20}}', 'Demo holiday') on conflict (company_id, date) do update set name = excluded.name returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('admin', 'admin: remove the holiday', $q$ with x as (delete from public.holidays where date = '{{in_20}}' returning 1) select count(*) = 1 from x $q$);
+
+-- staff, added the way the Employees screen adds them
+select pg_temp.t('admin', 'admin: add HR', $q$
+  with x as (insert into public.employees (emp_code, full_name, email, joining_date, role, monthly_salary, dob)
+    values ('D002', 'Hana HR', 'hr@demo-hrms.test', '2026-01-01', 'hr', 50000, ('1990-' || to_char(public.today_ist() + 3, 'MM-DD'))::date) returning id) select id::text from x $q$, 'ok', 'hr_id');
+select pg_temp.t('admin', 'admin: add a manager', $q$
+  with x as (insert into public.employees (emp_code, full_name, email, joining_date, role, monthly_salary)
+    values ('D003', 'Manny Manager', 'manager@demo-hrms.test', '2026-01-01', 'manager', 60000) returning id) select id::text from x $q$, 'ok', 'mgr_id');
+select pg_temp.t('admin', 'admin: add staff (reports to the manager)', $q$
+  with x as (insert into public.employees (emp_code, full_name, email, joining_date, role, monthly_salary, reports_to) values
+    ('D004', 'Esha Staff', 'staff1@demo-hrms.test', '2026-01-01', 'employee', 30000, '{{mgr_id}}'),
+    ('D005', 'Eli Late', 'staff2@demo-hrms.test', '2026-01-01', 'employee', 30000, '{{mgr_id}}'),
+    ('D006', 'Ema Home', 'staff3@demo-hrms.test', '2026-01-01', 'employee', 30000, '{{mgr_id}}'),
+    ('D007', 'Evan Forgot', 'staff4@demo-hrms.test', '2026-01-01', 'employee', 30000, null),
+    ('D008', 'Ezra Absent', 'staff5@demo-hrms.test', '2026-01-01', 'employee', 30000, null)
+    returning id) select string_agg(id::text, ',') from x $q$);
+select pg_temp.t('admin', 'admin: add a Settings admin', $q$
+  with x as (insert into public.employees (emp_code, full_name, email, joining_date, role) values ('D009', 'Sam Settings', 'settings@demo-hrms.test', '2026-01-01', 'settings_admin') returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('admin', 'admin: edit an employee', $q$ with x as (update public.employees set designation = 'Analyst', department = 'Ops' where email = 'staff1@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('admin', 'admin: KYC fields save (PAN, Aadhaar, bank, IFSC)', $q$
+  with x as (update public.employees set pan = 'ABCDE1234F', aadhaar = '123412341234', aadhaar_last4 = '1234', bank_account = '123456789012', ifsc = 'HDFC0001234'
+              where email = 'staff1@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+
+-- logins (the sign-up step links each to their employee record)
+select pg_temp.t('db', 'staff logins made', $q$
+  with u as (insert into auth.users (id, email) values
+    ('d0000000-0000-4000-8000-000000000003', 'hr@demo-hrms.test'), ('d0000000-0000-4000-8000-000000000004', 'manager@demo-hrms.test'),
+    ('d0000000-0000-4000-8000-000000000005', 'staff1@demo-hrms.test'), ('d0000000-0000-4000-8000-000000000006', 'staff2@demo-hrms.test'),
+    ('d0000000-0000-4000-8000-000000000007', 'staff3@demo-hrms.test'), ('d0000000-0000-4000-8000-000000000008', 'staff4@demo-hrms.test'),
+    ('d0000000-0000-4000-8000-000000000009', 'staff5@demo-hrms.test'), ('d0000000-0000-4000-8000-00000000000a', 'settings@demo-hrms.test') returning 1)
+  select count(*) = 8 from u $q$);
+select pg_temp.t('db', 'all 9 demo logins linked to their records', $q$ select count(*) = 9 from public.employees where email like '%@demo-hrms.test' and user_id is not null $q$);
+insert into t_var values
+  ('hr', 'd0000000-0000-4000-8000-000000000003'), ('mgr', 'd0000000-0000-4000-8000-000000000004'),
+  ('e1', 'd0000000-0000-4000-8000-000000000005'), ('e2', 'd0000000-0000-4000-8000-000000000006'),
+  ('e3', 'd0000000-0000-4000-8000-000000000007'), ('e4', 'd0000000-0000-4000-8000-000000000008'),
+  ('e5', 'd0000000-0000-4000-8000-000000000009'), ('sa', 'd0000000-0000-4000-8000-00000000000a')
+on conflict do nothing;
+select pg_temp.t('db', 'remember staff record ids', $q$
+  select string_agg(k || '=' || id, ',') from (
+    select 'e1_id' k, id from public.employees where email = 'staff1@demo-hrms.test' union all
+    select 'e2_id', id from public.employees where email = 'staff2@demo-hrms.test' union all
+    select 'e3_id', id from public.employees where email = 'staff3@demo-hrms.test' union all
+    select 'e4_id', id from public.employees where email = 'staff4@demo-hrms.test' union all
+    select 'e5_id', id from public.employees where email = 'staff5@demo-hrms.test') x $q$);
+insert into t_var select k, id::text from (
+    select 'e1_id' k, id from public.employees where email = 'staff1@demo-hrms.test' union all
+    select 'e2_id', id from public.employees where email = 'staff2@demo-hrms.test' union all
+    select 'e3_id', id from public.employees where email = 'staff3@demo-hrms.test' union all
+    select 'e4_id', id from public.employees where email = 'staff4@demo-hrms.test' union all
+    select 'e5_id', id from public.employees where email = 'staff5@demo-hrms.test') x
+on conflict (k) do update set v = excluded.v;
+
+-- ============================================================== signed out
+select pg_temp.t('anon', 'sign-in page: company branding by code', $q$ select (public.public_branding('demo-test-co'))::text $q$);
+select pg_temp.t('anon', 'sign-in page: company found from email', $q$ select (public.company_for_email('staff1@demo-hrms.test'))::text $q$);
+select pg_temp.t('anon', 'signed out: no staff list', $q$ select count(*) = 0 from public.employees $q$, 'blocked');
+select pg_temp.t('anon', 'signed out: no attendance', $q$ select count(*) = 0 from public.attendance $q$, 'blocked');
+
+-- ============================================================== who sees what
+select pg_temp.t('e1', 'staff: sees only their own record', $q$ select count(*) = 1 from public.employees $q$);
+select pg_temp.t('e1', 'staff: sees own KYC', $q$ select pan = 'ABCDE1234F' from public.employees where email = 'staff1@demo-hrms.test' $q$);
+select pg_temp.t('e2', 'staff: cannot see another person''s KYC or salary', $q$ select count(*) = 0 from public.employees where email = 'staff1@demo-hrms.test' $q$);
+select pg_temp.t('mgr', 'manager: sees own record only in the staff table', $q$ select count(*) = 1 from public.employees $q$);
+select pg_temp.t('mgr', 'manager: My team lists their 3 staff', $q$ select count(*) = 3 from public.my_team() $q$);
+select pg_temp.t('hr', 'HR: sees all demo staff', $q$ select count(*) >= 9 from public.employees $q$);
+select pg_temp.t('hr', 'HR: sees no other company''s staff', $q$ select count(*) = 0 from public.employees where company_id <> '{{co}}' $q$);
+select pg_temp.t('sa', 'Settings admin: no staff data', $q$ select count(*) <= 1 from public.employees where monthly_salary is not null $q$);
+select pg_temp.t('sa', 'Settings admin: can change settings', $q$ with x as (update public.settings set company_address = 'Demo address 2' where id = 1 returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('e1', 'staff: cannot change settings', $q$ with x as (update public.settings set company_address = 'hack' where id = 1 returning 1) select count(*) = 0 from x $q$);
+select pg_temp.t('e1', 'staff: cannot add an employee', $q$ insert into public.employees (emp_code, full_name, email, joining_date) values ('X1', 'X', 'x@demo-hrms.test', '2026-01-01') returning id::text $q$, 'error');
+select pg_temp.t('e1', 'staff: sees offices and work modes', $q$ select (select count(*) from public.office_locations) = 1 and (select count(*) from public.work_modes) = 2 $q$);
+select pg_temp.t('e1', 'staff: my_access', $q$ select (public.my_access())::text $q$);
+select pg_temp.t('e1', 'staff: team birthdays', $q$ select count(*)::text from public.team_birthdays() $q$);
+
+-- ============================================================== punch in and out
+select pg_temp.t('admin', 'set office start after now (on time)', $q$ with x as (update public.settings set office_start = least('{{early_start}}'::time, '23:00'), office_end = '23:59' where id = 1 returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('e1', 'staff: punch in at the office, on time', $q$ select public.punch(18.5204, 73.8567, 10, null, null, null) ->> 'action' = 'in' $q$);
+select pg_temp.t('e1', 'staff: punch in twice is not a second punch-in', $q$ select public.punch(18.5204, 73.8567, 10, null, null, null) ->> 'action' = 'out' $q$);
+select pg_temp.t('e1', 'staff: cannot punch after punching out', $q$ select public.punch(18.5204, 73.8567, 10, null, null, null)::text $q$, 'error:already punched out');
+select pg_temp.t('e5', 'staff: too far from the office is refused', $q$ select public.punch(19.0760, 72.8777, 10, null, null, null)::text $q$, 'error:Move within');
+select pg_temp.t('e5', 'staff: no accuracy reading is refused', $q$ select public.punch(18.5204, 73.8567, 0, null, null, null)::text $q$, 'error');
+select pg_temp.t('admin', 'set office start 2.5 h before now (late)', $q$ with x as (update public.settings set office_start = '{{late_start}}', office_end = '23:59' where id = 1 returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('e2', 'staff: very late without a reason asks for one', $q$
+  select case when '{{clock_ok}}' = 'true' then public.punch(18.5204, 73.8567, 10, null, null, null)::text else 'skipped' end $q$, case when (select v from t_var where k = 'clock_ok') = 'true' then 'error:LATE_REASON_REQUIRED' else 'ok' end);
+select pg_temp.t('e2', 'staff: late punch-in with a reason (the 19 Dec bug)', $q$ select public.punch(18.5204, 73.8567, 10, 'Train delayed', null, null) ->> 'action' = 'in' $q$);
+select pg_temp.t('e2', 'late day waits for a decision', $q$
+  select case when '{{clock_ok}}' = 'true' then (select late_status = 'pending' from public.attendance where work_date = '{{today}}') else true end $q$);
+select pg_temp.t('db', 'late punch-in logged as a request', $q$ select case when '{{clock_ok}}' = 'true' then (select count(*) >= 1 from public.request_log where employee_id = '{{e2_id}}') else true end $q$);
+select pg_temp.t('mgr', 'manager gets an alert about the late arrival', $q$ select case when '{{clock_ok}}' = 'true' then (select count(*) >= 1 from public.notifications) else true end $q$);
+select pg_temp.t('e3', 'staff: work from home needs a note', $q$ select public.punch(null, null, 0, 'late', {{wfh}}, null)::text $q$, 'error:note');
+select pg_temp.t('e3', 'staff: punch in as work from home', $q$ select public.punch(null, null, 0, 'Late because of rain', {{wfh}}, 'Working on reports') ->> 'mode_status' = 'pending' $q$);
+select pg_temp.t('e5', 'staff: punch in as client visit', $q$ select public.punch(18.6, 73.9, 20, 'Client meeting ran over', {{visit}}, 'Visiting ABC Ltd') ->> 'action' = 'in' $q$);
+select pg_temp.t('e3', 'staff: punch out from home', $q$ select public.punch(null, null, 0, null, null, null) ->> 'action' = 'out' $q$);
+
+-- ============================================================== requests
+select pg_temp.t('db', 'set up a day with a missing punch-out', $q$
+  with x as (insert into public.attendance (employee_id, work_date, in_time, company_id)
+              values ('{{e4_id}}', '{{today}}', (('{{today}}'::date + '{{in_3h_ago}}'::time) at time zone 'Asia/Kolkata'), '{{co}}') returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('e4', 'staff: forgot to punch out request', $q$
+  select case when '{{clock_ok}}' = 'true' then (public.request_attendance_change('missed_punch', '{{today}}', 'Left in a hurry', null, '{{out_1h_ago}}')).id::text else 'skipped' end $q$, 'ok', 'req_missed');
+select pg_temp.t('e4', 'staff: second request for the same day is refused', $q$
+  select case when '{{clock_ok}}' = 'true' then (public.request_attendance_change('missed_punch', '{{today}}', 'Again', null, '{{out_1h_ago}}')).id::text else 'skipped' end $q$, case when (select v from t_var where k = 'clock_ok') = 'true' then 'error:already' else 'ok' end);
+select pg_temp.t('e1', 'staff: late arrival request for yesterday', $q$ select (public.request_attendance_change('late_arrival', '{{yesterday}}', 'Doctor visit', '11:00', null)).id::text $q$, 'ok', 'req_late');
+select pg_temp.t('e1', 'staff: work from home request for a later day', $q$ select (public.request_attendance_change('wfh', '{{in_10}}', 'Plumber at home', null, null)).id::text $q$, 'ok', 'req_wfh');
+select pg_temp.t('e1', 'staff: client visit request for a later day', $q$ select (public.request_attendance_change('client_visit', '{{in_12}}', 'Client audit', null, null)).id::text $q$, 'ok', 'req_visit');
+select pg_temp.t('e5', 'staff: worked from office request for yesterday', $q$ select (public.request_attendance_change('work_from_office', '{{yesterday}}', 'Forgot to punch', '10:00', '19:00')).id::text $q$, 'ok', 'req_wfo');
+select pg_temp.t('e1', 'staff: cancel own request', $q$ select (public.cancel_attendance_change({{req_visit}})).status $q$);
+select pg_temp.t('e5', 'staff: cannot cancel someone else''s request', $q$ select (public.cancel_attendance_change({{req_wfh}})).status $q$, 'error');
+select pg_temp.t('e1', 'staff: old-style correction (regularisation)', $q$ select (public.request_regularisation('{{yesterday}}', '10:00', '19:00', 'Phone died')).id::text $q$, 'ok', 'reg1');
+select pg_temp.t('e1', 'staff: profile change request', $q$ select (public.request_profile_change('{"mobile":"9876543210"}'::jsonb, null)).id::text $q$, 'ok', 'pcr');
+select pg_temp.t('e1', 'staff: sees own requests only', $q$ select count(*) >= 3 and bool_and(employee_id = '{{e1_id}}') from public.attendance_regularizations $q$);
+
+-- ============================================================== leave
+select pg_temp.t('e1', 'staff: leave balance', $q$ select (public.leave_balance('{{e1_id}}') ->> 'available')::numeric > 0 $q$);
+select pg_temp.t('e1', 'staff: apply paid leave (2 days)', $q$ select (public.apply_leave('{{in_7}}', '{{in_8}}', false, true, 'Family function'))::text $q$);
+select pg_temp.t('e2', 'staff: apply half-day unpaid leave', $q$ select (public.apply_leave('{{in_7}}', '{{in_7}}', true, false, 'Errand'))::text $q$);
+select pg_temp.t('e1', 'staff: overlapping leave is refused', $q$ select (public.apply_leave('{{in_8}}', '{{in_8}}', false, true, 'Again'))::text $q$, 'error');
+select pg_temp.t('e1', 'staff: cannot see another person''s leave balance', $q$ select (public.leave_balance('{{e2_id}}'))::text $q$, 'error');
+select pg_temp.t('db', 'remember leave ids', $q$ select count(*)::text from public.leave_requests where company_id = '{{co}}' $q$);
+insert into t_var select 'leave_e1', id::text from public.leave_requests where reason = 'Family function' and from_date = public.today_ist() + 7 order by id desc limit 1 on conflict (k) do update set v = excluded.v;
+insert into t_var select 'leave_e2', id::text from public.leave_requests where reason = 'Errand' and from_date = public.today_ist() + 7 order by id desc limit 1 on conflict (k) do update set v = excluded.v;
+select pg_temp.t('e2', 'staff: cancel own pending leave, then apply again', $q$ select (public.cancel_leave({{leave_e2}})).status = 'cancelled' $q$);
+select pg_temp.t('e2', 'staff: apply leave again', $q$ select (public.apply_leave('{{in_7}}', '{{in_7}}', true, false, 'Errand 2'))::text $q$);
+insert into t_var select 'leave_e2', id::text from public.leave_requests where reason = 'Errand 2' order by id desc limit 1 on conflict (k) do update set v = excluded.v;
+
+-- ============================================================== decisions
+select pg_temp.t('e1', 'staff: cannot approve own leave', $q$ select (public.decide_leave({{leave_e1}}, true)).status $q$, 'error');
+select pg_temp.t('mgr', 'manager: approve team member''s leave', $q$ select (public.decide_leave({{leave_e1}}, true)).status = 'approved' $q$);
+select pg_temp.t('mgr', 'manager: reject team member''s leave', $q$ select (public.decide_leave({{leave_e2}}, false)).status = 'rejected' $q$);
+select pg_temp.t('db', 'remember attendance ids', $q$ select count(*)::text from public.attendance where company_id = '{{co}}' $q$);
+insert into t_var select 'att_' || e.emp_code, a.id::text from public.attendance a join public.employees e on e.id = a.employee_id
+  where e.email like '%@demo-hrms.test' and a.work_date = public.today_ist() on conflict (k) do update set v = excluded.v;
+-- My team approvals mark the day Present / Half day / Absent (decide_day); HR's older buttons use decide_late / decide_mode.
+select pg_temp.t('mgr', 'manager: mark a late day Present', $q$
+  select case when '{{clock_ok}}' = 'true' then (public.decide_day({{att_D005}}, 'present', null)).late_status = 'approved' else true end $q$);
+select pg_temp.t('mgr', 'manager: mark a work-from-home day Present', $q$ select (public.decide_day({{att_D006}}, 'present', null)).mode_status = 'approved' $q$);
+select pg_temp.t('mgr', 'manager: cannot decide someone outside their team', $q$ select (public.decide_day({{att_D008}}, 'present', null)).override_status $q$, 'error');
+select pg_temp.t('mgr', 'manager: HR-only late button is refused', $q$ select (public.decide_late({{att_D005}}, true)).late_status $q$, 'error:Only HR');
+select pg_temp.t('hr', 'HR: approve a client-visit day (HR button)', $q$ select (public.decide_mode({{att_D008}}, true)).mode_status = 'approved' $q$);
+select pg_temp.t('hr', 'HR: decide a client-visit day as Half day', $q$ select (public.decide_day({{att_D008}}, 'half_day', 'Left early')).override_status = 'half_day' $q$);
+select pg_temp.t('hr', 'HR: approve forgot-to-punch-out', $q$
+  select case when '{{clock_ok}}' = 'true' then (public.decide_attendance_change({{req_missed}}, 'present', 'ok')).status = 'decided' else true end $q$);
+select pg_temp.t('hr', 'HR: decide late-arrival request', $q$ select (public.decide_attendance_change({{req_late}}, 'present', null)).status = 'decided' $q$);
+select pg_temp.t('mgr', 'manager: decide a work-from-home request', $q$ select (public.decide_attendance_change({{req_wfh}}, 'present', null)).status = 'decided' $q$);
+select pg_temp.t('hr', 'HR: decide worked-from-office request as Absent', $q$ select (public.decide_attendance_change({{req_wfo}}, 'absent', 'No proof')).status = 'decided' $q$);
+select pg_temp.t('hr', 'HR: approve old-style correction', $q$ select (public.decide_regularisation({{reg1}}, true)).status $q$);
+select pg_temp.t('mgr', 'manager: cannot approve profile changes', $q$ select (public.decide_profile_change({{pcr}}, true, null)).status $q$, 'error');
+select pg_temp.t('hr', 'HR: approve profile change', $q$ select (public.decide_profile_change({{pcr}}, true, null)).status $q$);
+select pg_temp.t('hr', 'HR: mobile number updated', $q$ select mobile = '9876543210' from public.employees where id = '{{e1_id}}' $q$);
+select pg_temp.t('hr', 'HR: correct a day by hand', $q$
+  with x as (insert into public.attendance (employee_id, work_date, override_status, override_reason)
+    values ('{{e1_id}}', '{{in_10}}', 'present', 'HR fix') on conflict (employee_id, work_date) do update set override_status = excluded.override_status returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'HR: request log shows the requests', $q$ select count(*) >= 3 from public.request_log $q$);
+select pg_temp.t('e1', 'staff: cannot read the request log', $q$ select count(*) = 0 from public.request_log $q$);
+select pg_temp.t('e1', 'staff: decisions reached them as alerts', $q$ select count(*) >= 1 from public.notifications $q$);
+select pg_temp.t('e1', 'staff: mark alerts read', $q$ with x as (update public.notifications set read_at = now() where read_at is null returning 1) select count(*) >= 1 from x $q$);
+select pg_temp.t('e1', 'staff: sees own attendance only', $q$ select count(*) >= 1 and bool_and(employee_id = '{{e1_id}}') from public.attendance $q$);
+
+-- ============================================================== pay, documents, compliance
+select pg_temp.t('hr', 'HR: bonus / deduction for the month', $q$
+  with x as (insert into public.salary_adjustments (employee_id, month, bonus, incentive, other_deduction, travel_expense, note)
+    values ('{{e1_id}}', '{{month}}', 1000, 500, 200, 300, 'test') on conflict (employee_id, month) do update set bonus = excluded.bonus returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'HR: save payslips', $q$
+  with x as (insert into public.payslips (employee_id, month, data, net_pay) values
+    ('{{e1_id}}', '{{month}}', '{"net_pay":31600}', 31600), ('{{e2_id}}', '{{month}}', '{"net_pay":30000}', 30000)
+    on conflict (employee_id, month) do update set net_pay = excluded.net_pay returning 1) select count(*) = 2 from x $q$);
+select pg_temp.t('e1', 'staff: sees own payslip only', $q$ select count(*) = 1 from public.payslips $q$);
+select pg_temp.t('e1', 'staff: cannot save a payslip', $q$ insert into public.payslips (employee_id, month, data, net_pay) values ('{{e1_id}}', '2026-01-01', '{}', 1) returning id::text $q$, 'error');
+select pg_temp.t('hr', 'HR: queue payslip emails', $q$ with x as (insert into public.outbox (kind, payload) values ('payslips', '{"month":"test"}') returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'HR: queue an email', $q$ with x as (insert into public.outbox (kind, payload) values ('email', '{"to":"x@demo-hrms.test"}') returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'HR: issue an HR letter', $q$
+  with x as (insert into public.hr_documents (employee_id, doc_type, title, data, issued_on) values ('{{e1_id}}', 'experience', 'Experience letter', '{}', '{{today}}') returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'HR: save the letterhead', $q$
+  with x as (insert into public.letterheads (id, template, file_name) values (1, '{"x":1}', 'lh.docx')
+    on conflict do nothing returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'HR: letterhead is this company''s own', $q$ select count(*) = 1 from public.letterheads $q$);
+select pg_temp.t('hr', 'HR: remove the letterhead', $q$ with x as (delete from public.letterheads where id = 1 returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'HR: add a company policy document', $q$
+  with x as (insert into public.company_documents (title, category, file_path, file_name, size_bytes, onboarding)
+    values ('Leave policy', 'Policies', '{{co}}/leave.pdf', 'leave.pdf', 100, true) returning id) select id::text from x $q$, 'ok', 'doc');
+select pg_temp.t('hr', 'HR: edit the policy document', $q$ with x as (update public.company_documents set title = 'Leave policy 2026' where id = {{doc}} returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('e1', 'staff: sees company policies', $q$ select count(*) = 1 from public.company_documents $q$);
+select pg_temp.t('hr', 'HR: remove the policy document', $q$ with x as (delete from public.company_documents where id = {{doc}} returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'HR: compliance item for the company', $q$
+  with x as (insert into public.compliance_records (item_key, status, ref_no) values ('shop_act', 'done', 'SA-1') returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'HR: compliance item for an employee', $q$
+  with x as (insert into public.compliance_records (employee_id, item_key, status) values ('{{e1_id}}', 'pf_enrol', 'pending') returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'HR: update a compliance item', $q$ with x as (update public.compliance_records set status = 'done' where item_key = 'pf_enrol' returning 1) select count(*) = 1 from x $q$);
+
+-- ============================================================== alerts on devices
+select pg_temp.t('e1', 'staff: turn on alerts on this device', $q$ select public.save_push_subscription('https://push.example.test/demo1', 'k', 'a', 'test')::text $q$);
+select pg_temp.t('e1', 'staff: Android app alert token', $q$ select public.save_app_push_token('demo-token-' || repeat('x', 140), 'test phone')::text $q$);
+select pg_temp.t('e1', 'staff: push key readable', $q$ select coalesce(public.push_public_key(), 'none') $q$);
+select pg_temp.t('e1', 'staff: send a test alert', $q$ select public.send_test_push()::text $q$);
+select pg_temp.t('e1', 'staff: turn off alerts on this device', $q$ select public.delete_push_subscription('https://push.example.test/demo1')::text $q$);
+
+-- ============================================================== hidden person
+select pg_temp.t('db', 'make a hidden login in the demo company', $q$
+  with e as (insert into public.employees (company_id, emp_code, full_name, email, joining_date, role, hidden) values ('{{co}}', 'D010', 'Hidden Person', 'hidden@demo-hrms.test', '2026-01-01', 'admin', true) returning 1),
+       u as (insert into auth.users (id, email) values ('d0000000-0000-4000-8000-00000000000b', 'hidden@demo-hrms.test') returning 1)
+  select (select count(*) from e) + (select count(*) from u) = 2 $q$);
+insert into t_var values ('hid', 'd0000000-0000-4000-8000-00000000000b') on conflict do nothing;
+select pg_temp.t('hr', 'HR: does not see the hidden person', $q$ select count(*) = 0 from public.employees where email = 'hidden@demo-hrms.test' $q$);
+select pg_temp.t('hid', 'hidden person: sees own record', $q$ select count(*) = 1 from public.employees where email = 'hidden@demo-hrms.test' $q$);
+select pg_temp.t('hid', 'hidden person: punches in late, nothing logged', $q$ select public.punch(18.5204, 73.8567, 10, 'Testing', null, null) ->> 'action' = 'in' $q$);
+select pg_temp.t('db', 'hidden person''s punch is not in the request log', $q$ select count(*) = 0 from public.request_log r join public.employees e on e.id = r.employee_id where e.email = 'hidden@demo-hrms.test' $q$);
+
+-- ============================================================== owner screens
+select pg_temp.t('owner', 'owner: list companies', $q$ select count(*) >= 1 from public.list_companies() where id = '{{co}}' $q$);
+select pg_temp.t('owner', 'owner: change company features', $q$ select (public.update_company('{{co}}', 'Demo Test Company', 'active', '{{pkg}}', '{"birthdays": false}'::jsonb, 100, false)).id::text $q$);
+select pg_temp.t('owner', 'owner: list packages', $q$ select count(*) >= 1 from public.list_packages() $q$);
+select pg_temp.t('owner', 'owner: add and delete a spare package', $q$ select (public.save_package(null, 'Spare test package', null, 0, 'INR', 'flat', 'monthly', 10, '{}'::jsonb, true, 100)).id::text $q$, 'ok', 'pkg2');
+select pg_temp.t('owner', 'owner: delete the spare package', $q$ select public.delete_package('{{pkg2}}')::text $q$);
+select pg_temp.t('owner', 'owner: product name and logo', $q$ select (public.platform_branding())::text $q$);
+select pg_temp.t('owner', 'owner: save product name', $q$ select (public.save_platform_branding('Demo HRMS name', null))::text $q$);
+select pg_temp.t('owner', 'owner: billing list', $q$ select count(*) >= 1 from public.list_billing() where id = '{{co}}' $q$);
+select pg_temp.t('owner', 'owner: extend trial', $q$ select (public.extend_trial('{{co}}', 7)).id::text $q$);
+select pg_temp.t('owner', 'owner: seller details', $q$ select public.save_seller_details('Demo Seller', 'Pune', null, '27')::text $q$);
+select pg_temp.t('owner', 'owner: invoice seller', $q$ select (public.invoice_seller())::text $q$);
+select pg_temp.t('admin', 'admin: billing details', $q$ select (public.update_billing_profile('Demo Test Company Pvt Ltd', '27', null, null)).id::text $q$);
+select pg_temp.t('owner', 'owner: mark paid (makes an invoice)', $q$ select (public.mark_paid('{{co}}', 1000, 1, 'TEST-REF', null)).id::text $q$);
+select pg_temp.t('admin', 'admin: sees own invoices', $q$ select count(*) >= 1 from public.saas_invoices $q$);
+select pg_temp.t('hr', 'HR: cannot add companies', $q$ select (public.create_company('X', 'x-co', 'X Y', 'xy@demo-hrms.test', 'X1', '{{pkg}}'::uuid, '{}', 10))::text $q$, 'error:owner');
+
+-- ============================================================== scheduled jobs
+select pg_temp.t('db', 'job: missed punch-in alerts run', $q$ select public.notify_missed_punchins(now())::text $q$);
+select pg_temp.t('db', 'job: missed punch-out alerts run', $q$ select public.notify_missed_punchouts()::text $q$);
+select pg_temp.t('db', 'job: hidden-log clean-up runs', $q$ select public.purge_hidden_logs()::text $q$);
+
+-- ============================================================== result
+-- (In the local test run the next step stops with an error when anything failed.)
+-- @local-only (the live run replaces everything below with: select ... from t_res; rollback;)
+select who || ' | ' || label || ' | ' || detail from t_res where outcome = 'FAIL' order by n;
+do $$ declare f int; o int; begin
+  select count(*) filter (where outcome = 'FAIL'), count(*) filter (where outcome = 'ok') into f, o from t_res;
+  if f > 0 then raise exception 'FAIL: % of % feature checks failed (listed above)', f, f + o; end if;
+  raise notice 'ok: all % feature checks passed', o;
+end $$;

@@ -280,6 +280,10 @@ function liveApi() {
     },
     // HR and admin: every request raised and every action on it (see request_log in the database).
     async listRequestLog({ limit = 300 } = {}) { return unwrap(await sb.from('request_log').select('*').order('created_at', { ascending: false }).limit(limit)); },
+    // HR Admin: data changes sent by the SQL support person (see the sql_support database change).
+    async listSupportChanges() { const { data, error } = await sb.rpc('support_change_list', { p_limit: 200 }); if (error) throw error; return data || []; },
+    async decideSupportChange(id, approve, note) { const { data, error } = await sb.rpc('support_change_decide', { p_id: id, p_approve: approve, p_note: note || null }); if (error) throw error; return data; },
+    async undoSupportChange(id) { const { data, error } = await sb.rpc('support_change_undo', { p_id: id }); if (error) throw error; return data; },
     async markNotificationsRead(ids) { if (ids.length) unwrap(await sb.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids)); },
     // Phone and desktop alerts (web push): see src/lib/push.js and the web_push database change.
     async pushPublicKey() { return unwrap(await sb.rpc('push_public_key')); },
@@ -634,6 +638,10 @@ function demoApi() {
     async sendTestPush() {},
     // Demo: no request log is kept, so the list is empty.
     async listRequestLog() { await wait(80); return []; },
+    // Demo: there is no database, so no SQL support person either.
+    async listSupportChanges() { await wait(80); return []; },
+    async decideSupportChange() { throw new Error('Not available in the demo.'); },
+    async undoSupportChange() { throw new Error('Not available in the demo.'); },
     async listCompanyDocs() { await wait(); return clone((db.companyDocs || []).map(({ data_url: _d, ...d }) => d)); },
     async uploadCompanyDoc({ file, title, category, onboarding }) {
       requireHr(); await wait();

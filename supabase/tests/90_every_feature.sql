@@ -37,9 +37,14 @@ create or replace function pg_temp.t(who text, label text, q text, expect text d
 returns void language plpgsql as $$
 declare res text; sql text := pg_temp.fill(q); uid text;
 begin
-  if who not in ('db', 'anon') then select v into uid from t_var where k = who; end if;
+  if who not in ('db', 'anon', 'support') then select v into uid from t_var where k = who; end if;
   begin
-    if who = 'anon' then
+    if who = 'support' then
+      -- the demo SQL support login (a database login, not an app login)
+      perform set_config('request.jwt.claim.sub', '', true);
+      perform set_config('request.jwt.claims', '', true);
+      execute 'set local role sql_demosupport';
+    elsif who = 'anon' then
       perform set_config('request.jwt.claim.sub', '', true);
       perform set_config('request.jwt.claims', json_build_object('role', 'anon')::text, true);
       execute 'set local role anon';
@@ -514,6 +519,154 @@ select pg_temp.t('admin', 'admin: billing details', $q$ select (public.update_bi
 select pg_temp.t('owner', 'owner: mark paid (makes an invoice)', $q$ select (public.mark_paid('{{co}}', 1000, 1, 'TEST-REF', null)).id::text $q$);
 select pg_temp.t('admin', 'admin: sees own invoices', $q$ select count(*) >= 1 from public.saas_invoices $q$);
 select pg_temp.t('hr', 'HR: cannot add companies', $q$ select (public.create_company('X', 'x-co', 'X Y', 'xy@demo-hrms.test', 'X1', '{{pkg}}'::uuid, '{}', 10))::text $q$, 'error:owner');
+
+-- ============================================================== SQL support login (21 Dec)
+-- A demo SQL support login reads through the support views, sends change scripts, and only an
+-- HR Admin of the main company or the HRMS owner can approve, reject or undo them.
+-- test helpers: act as the demo support login, and break / mend the safe runner on purpose
+create or replace function pg_temp.grant_support_login() returns boolean language plpgsql as $f$
+begin
+  execute format('grant sql_demosupport to %I with inherit false, set true', current_user);
+  return true;
+end $f$;
+create or replace function pg_temp.alter_runner(p_break boolean) returns boolean language plpgsql as $f$
+begin
+  execute 'grant usage on schema support_run to hrms_sql_runner';
+  execute 'set local role hrms_sql_runner';
+  if p_break then execute 'alter function support_run.exec(text) security invoker';
+  else execute 'alter function support_run.exec(text) security definer'; end if;
+  execute 'reset role';
+  execute 'revoke usage on schema support_run from hrms_sql_runner';
+  return true;
+end $f$;
+select pg_temp.t('db', 'SQL support: demo login made', $q$ select support_admin.add_login('demosupport', 'Demo Support') like 'Login sql_demosupport made%' $q$);
+select pg_temp.t('db', 'SQL support: test may act as the demo login', $q$ select pg_temp.grant_support_login() $q$);
+select pg_temp.t('db', 'SQL support: login has no special powers', $q$
+  select rolcanlogin and not rolsuper and not rolbypassrls and not rolcreaterole and not rolcreatedb from pg_roles where rolname = 'sql_demosupport' $q$);
+select pg_temp.t('db', 'SQL support: login is a support login', $q$ select support_admin.is_support_login('sql_demosupport') and not support_admin.is_support_login('authenticated') $q$);
+select pg_temp.t('db', 'SQL support: no PAN, Aadhaar, bank or IFSC column in the support views', $q$
+  select not exists (select 1 from information_schema.columns where table_schema = 'support'
+                      and column_name in ('pan', 'aadhaar', 'bank_account', 'ifsc', 'pan_enc', 'aadhaar_enc', 'bank_account_enc', 'ifsc_enc', 'pan_hash')) $q$);
+select pg_temp.t('db', 'SQL support: no view of logs, billing, push keys or email log', $q$
+  select not exists (select 1 from information_schema.views where table_schema = 'support'
+                      and table_name in ('access_log', 'audit_logs', 'outbox', 'push_subscriptions', 'saas_invoices', 'platform_admins', 'platform_settings')) $q$);
+
+select pg_temp.t('support', 'SQL support: reads staff through the support view (PAN masked)', $q$
+  select count(*) = 1 from support.employees where email = 'staff1@demo-hrms.test' and pan_masked = 'ABC****34F' and bank_last4 = '9012' $q$);
+select pg_temp.t('support', 'SQL support: reads attendance and leave', $q$ select count(*) >= 0 from support.attendance a join support.leave_requests l on l.employee_id = a.employee_id $q$);
+select pg_temp.t('db', 'SQL support: the read is logged with the exact SQL', $q$
+  select count(*) >= 1 from support_admin.read_log where db_user = 'sql_demosupport' and table_name = 'employees' and query like '%staff1@demo-hrms.test%' $q$);
+select pg_temp.t('db', 'SQL support: a join logs each table once', $q$
+  select count(*) = 1 from support_admin.read_log where db_user = 'sql_demosupport' and table_name = 'leave_requests' $q$);
+select pg_temp.t('support', 'SQL support: cannot read the real staff table', $q$ select count(*)::text from public.employees $q$, 'error:permission denied');
+select pg_temp.t('support', 'SQL support: cannot read the email log', $q$ select count(*)::text from public.outbox $q$, 'error:permission denied');
+select pg_temp.t('support', 'SQL support: cannot read the Vault key', $q$ select count(*)::text from vault.decrypted_secrets $q$, 'error:permission denied');
+select pg_temp.t('support', 'SQL support: cannot read sign-ins', $q$ select count(*)::text from auth.users $q$, 'error:permission denied');
+select pg_temp.t('support', 'SQL support: cannot change a table directly', $q$
+  with x as (update public.holidays set name = 'x' returning 1) select count(*)::text from x $q$, 'error:permission denied');
+select pg_temp.t('support', 'SQL support: cannot read the read log', $q$ select count(*)::text from support_admin.read_log $q$, 'error:permission denied');
+select pg_temp.t('support', 'SQL support: cannot read the saved before/after rows', $q$ select count(*)::text from support_admin.change_rows $q$, 'error:permission denied');
+select pg_temp.t('support', 'SQL support: cannot run a script directly', $q$ select support_run.exec('delete from public.holidays')::text $q$, 'error:permission denied');
+select pg_temp.t('support', 'SQL support: cannot approve', $q$ select public.support_change_decide(1, true, null)::text $q$, 'error:permission denied');
+select pg_temp.t('support', 'SQL support: cannot add a request already approved', $q$
+  with x as (insert into support_admin.change_requests (sql_text, reason, status) values ('delete from public.holidays', 'trying it', 'pending') returning 1) select count(*)::text from x $q$, 'error:permission denied');
+select pg_temp.t('support', 'SQL support: cannot make a login', $q$ select support_admin.add_login('sneaky', 'Sneaky')::text $q$, 'error:permission denied');
+
+-- scripts that are refused when sent
+select pg_temp.t('support', 'SQL support: DROP refused', $q$ select support.submit_change('drop table public.holidays', 'Testing a refusal') ->> 'problem' like 'Each statement must be%' $q$);
+select pg_temp.t('support', 'SQL support: SELECT-only script refused', $q$ select support.submit_change('select * from public.employees', 'Testing a refusal') ->> 'problem' like 'Each statement must be%' $q$);
+select pg_temp.t('support', 'SQL support: outside web call refused', $q$
+  select support.submit_change('update public.employees set address = net.http_get(''x'')::text where email = ''staff1@demo-hrms.test''', 'Testing a refusal') ->> 'problem' like 'Not allowed%' $q$);
+select pg_temp.t('support', 'SQL support: role change refused', $q$
+  select support.submit_change('update public.employees set role = ''admin'' where email = ''staff1@demo-hrms.test''', 'Testing a refusal') ->> 'problem' like 'Not allowed%' $q$);
+select pg_temp.t('support', 'SQL support: payroll access switch refused', $q$
+  select support.submit_change('update public.employees set payroll_access = true where email = ''staff1@demo-hrms.test''', 'Testing a refusal') ->> 'problem' like '%permission denied%' $q$);
+select pg_temp.t('support', 'SQL support: copying encrypted PAN refused', $q$
+  select support.submit_change('update public.employees set address = encode(pan_enc, ''hex'') where email = ''staff1@demo-hrms.test''', 'Testing a refusal') ->> 'problem' like '%permission denied%' $q$);
+select pg_temp.t('support', 'SQL support: deleting audit logs refused', $q$
+  select support.submit_change('delete from public.audit_logs', 'Testing a refusal') ->> 'problem' like '%permission denied%' $q$);
+select pg_temp.t('support', 'SQL support: deleting staff refused', $q$
+  select support.submit_change('delete from public.employees where email = ''staff5@demo-hrms.test''', 'Testing a refusal') ->> 'problem' like '%permission denied%' $q$);
+select pg_temp.t('support', 'SQL support: a script that changes nothing refused', $q$
+  select support.submit_change('update public.holidays set name = ''x'' where false', 'Testing a refusal') ->> 'problem' = 'The script changes no rows.' $q$);
+select pg_temp.t('support', 'SQL support: a reason is needed', $q$ select support.submit_change('update public.holidays set name = ''x''', '')::text $q$, 'error');
+select pg_temp.t('db', 'SQL support: refused scripts saved as not accepted, never run', $q$
+  select count(*) = 9 and bool_and(status = 'invalid') from support_admin.change_requests where requested_by = 'sql_demosupport' $q$);
+
+-- a script that is accepted, approved and undone
+select pg_temp.t('support', 'SQL support: send an update (tried and rolled back)', $q$
+  select (support.submit_change('update public.employees set designation = ''Senior Analyst'' where email = ''staff1@demo-hrms.test''',
+                                'Promotion letter dated today') ->> 'id') $q$, 'ok', 'chg1');
+select pg_temp.t('db', 'SQL support: nothing changed before approval', $q$ select designation = 'Analyst' from public.employees where email = 'staff1@demo-hrms.test' $q$);
+select pg_temp.t('db', 'SQL support: waiting, with the rows it would change', $q$
+  select status = 'pending' and preview -> 'counts' ->> 'employees update' = '1'
+     and preview -> 'sample' -> 0 -> 'after' ->> 'designation' = 'Senior Analyst' and preview -> 'sample' -> 0 -> 'after' ? 'pan_enc' = false
+    from support_admin.change_requests where id = {{chg1}} $q$);
+select pg_temp.t('support', 'SQL support: sees own request and its status', $q$ select status = 'pending' from support.change_requests where id = {{chg1}} $q$);
+select pg_temp.t('hr', 'SQL support: General HR cannot see the requests', $q$ select public.support_change_list()::text $q$, 'error');
+select pg_temp.t('mgr', 'SQL support: manager cannot approve', $q$ select public.support_change_decide({{chg1}}, true, null)::text $q$, 'error:Only an HR Admin');
+select pg_temp.t('admin', 'SQL support: an admin of another company cannot approve', $q$ select public.support_change_decide({{chg1}}, true, null)::text $q$, 'error:main company');
+select pg_temp.t('owner', 'SQL support: owner lists the request', $q$ select count(*) = 1 from json_array_elements(public.support_change_list()) x where (x ->> 'id')::bigint = {{chg1}} and x ->> 'status' = 'pending' $q$);
+select pg_temp.t('owner', 'SQL support: owner approves, it runs', $q$ select public.support_change_decide({{chg1}}, true, 'OK') ->> 'status' = 'applied' $q$);
+select pg_temp.t('db', 'SQL support: the change is made', $q$ select designation = 'Senior Analyst' from public.employees where email = 'staff1@demo-hrms.test' $q$);
+select pg_temp.t('db', 'SQL support: before and after kept', $q$
+  select count(*) = 1 and bool_and(old_row ->> 'designation' = 'Analyst' and new_row ->> 'designation' = 'Senior Analyst')
+    from support_admin.change_rows where request_id = {{chg1}} and phase = 'apply' $q$);
+select pg_temp.t('db', 'SQL support: approval in the audit log', $q$ select count(*) = 1 from public.audit_logs where action = 'support.change_applied' and target_id = '{{chg1}}' $q$);
+select pg_temp.t('owner', 'SQL support: cannot approve twice', $q$ select public.support_change_decide({{chg1}}, true, null)::text $q$, 'error:not waiting');
+select pg_temp.t('owner', 'SQL support: undo puts it back', $q$ select public.support_change_undo({{chg1}}) ->> 'rows_put_back' = '1' $q$);
+select pg_temp.t('db', 'SQL support: back to the old value', $q$ select designation = 'Analyst' from public.employees where email = 'staff1@demo-hrms.test' $q$);
+select pg_temp.t('support', 'SQL support: sees it was undone', $q$ select status = 'undone' from support.change_requests where id = {{chg1}} $q$);
+
+-- insert, delete and their undo (holidays have a two-part key, attendance a generated id)
+select pg_temp.t('support', 'SQL support: send an insert', $q$
+  select (support.submit_change('insert into public.holidays (date, name, company_id) select date ''{{in_20}}'', ''Demo SQL holiday'', id from public.companies where code = ''demo-test-co''',
+                                'Holiday missed by HR') ->> 'id') $q$, 'ok', 'chg2');
+select pg_temp.t('owner', 'SQL support: insert approved', $q$ select public.support_change_decide({{chg2}}, true, null) ->> 'status' = 'applied' $q$);
+select pg_temp.t('db', 'SQL support: holiday added', $q$ select count(*) = 1 from public.holidays where name = 'Demo SQL holiday' $q$);
+select pg_temp.t('support', 'SQL support: send a delete', $q$
+  select (support.submit_change('delete from public.holidays where name = ''Demo SQL holiday''', 'Holiday added by mistake') ->> 'id') $q$, 'ok', 'chg3');
+select pg_temp.t('owner', 'SQL support: delete approved', $q$ select public.support_change_decide({{chg3}}, true, null) ->> 'status' = 'applied' $q$);
+select pg_temp.t('db', 'SQL support: holiday gone', $q$ select count(*) = 0 from public.holidays where name = 'Demo SQL holiday' $q$);
+select pg_temp.t('owner', 'SQL support: insert cannot be undone while its row is gone', $q$ select public.support_change_undo({{chg2}})::text $q$, 'error:changed again');
+select pg_temp.t('owner', 'SQL support: undo the delete', $q$ select public.support_change_undo({{chg3}}) ->> 'rows_put_back' = '1' $q$);
+select pg_temp.t('db', 'SQL support: holiday back', $q$ select count(*) = 1 from public.holidays where name = 'Demo SQL holiday' $q$);
+select pg_temp.t('owner', 'SQL support: undo the insert', $q$ select public.support_change_undo({{chg2}}) ->> 'rows_put_back' = '1' $q$);
+select pg_temp.t('db', 'SQL support: holiday removed again', $q$ select count(*) = 0 from public.holidays where name = 'Demo SQL holiday' $q$);
+select pg_temp.t('support', 'SQL support: delete a punch (generated id)', $q$
+  select (support.submit_change('delete from public.attendance where id = (select min(a.id) from public.attendance a join public.employees e on e.id = a.employee_id where e.email = ''staff1@demo-hrms.test'')',
+                                'Duplicate punch') ->> 'id') $q$, 'ok', 'chg4');
+select pg_temp.t('owner', 'SQL support: punch delete approved', $q$ select public.support_change_decide({{chg4}}, true, null) ->> 'status' = 'applied' $q$);
+select pg_temp.t('owner', 'SQL support: punch delete undone', $q$ select (public.support_change_undo({{chg4}}) ->> 'rows_put_back') = '1' $q$);
+select pg_temp.t('db', 'SQL support: same punch back, same id', $q$
+  select exists (select 1 from public.attendance where id = (select (old_row ->> 'id')::bigint from support_admin.change_rows where request_id = {{chg4}} and phase = 'apply' and table_name = 'attendance')) $q$);
+
+-- undo refused after a later edit; reject; a script changed after its check
+select pg_temp.t('support', 'SQL support: send another update', $q$
+  select (support.submit_change('update public.employees set department = ''Research'' where email = ''staff2@demo-hrms.test''', 'Team move') ->> 'id') $q$, 'ok', 'chg5');
+select pg_temp.t('owner', 'SQL support: approved', $q$ select public.support_change_decide({{chg5}}, true, null) ->> 'status' = 'applied' $q$);
+select pg_temp.t('admin', 'SQL support: HR edits the same person afterwards', $q$ with x as (update public.employees set department = 'Sales' where email = 'staff2@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('owner', 'SQL support: undo refused, later edit kept', $q$ select public.support_change_undo({{chg5}})::text $q$, 'error:changed again');
+select pg_temp.t('db', 'SQL support: later edit still there', $q$ select department = 'Sales' from public.employees where email = 'staff2@demo-hrms.test' $q$);
+select pg_temp.t('support', 'SQL support: send one to reject', $q$
+  select (support.submit_change('update public.employees set mobile = ''9999999999'' where email = ''staff3@demo-hrms.test''', 'Number update') ->> 'id') $q$, 'ok', 'chg6');
+select pg_temp.t('owner', 'SQL support: reject needs a reason', $q$ select public.support_change_decide({{chg6}}, false, '')::text $q$, 'error:reason');
+select pg_temp.t('owner', 'SQL support: rejected', $q$ select public.support_change_decide({{chg6}}, false, 'Ask the employee to update it') ->> 'status' = 'rejected' $q$);
+select pg_temp.t('db', 'SQL support: rejected one never ran', $q$ select mobile is distinct from '9999999999' from public.employees where email = 'staff3@demo-hrms.test' $q$);
+select pg_temp.t('support', 'SQL support: send one to tamper with', $q$
+  select (support.submit_change('update public.employees set mobile = ''8888888888'' where email = ''staff3@demo-hrms.test''', 'Number update') ->> 'id') $q$, 'ok', 'chg7');
+select pg_temp.t('db', 'SQL support: script swapped after its check', $q$
+  with x as (update support_admin.change_requests set sql_text = 'delete from public.holidays' where id = {{chg7}} returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('owner', 'SQL support: swapped script not run', $q$ select public.support_change_decide({{chg7}}, true, null)::text $q$, 'error:changed after it was checked');
+select pg_temp.t('support', 'SQL support: send a script that fails at approval', $q$
+  select (support.submit_change('update public.employees set mobile = ''7777777777'' where email = ''staff4@demo-hrms.test''', 'Number update') ->> 'id') $q$, 'ok', 'chg8');
+select pg_temp.t('db', 'SQL support: the safe runner is altered', $q$ select pg_temp.alter_runner(true) $q$);
+select pg_temp.t('owner', 'SQL support: altered runner refuses to run', $q$ select public.support_change_decide({{chg8}}, true, null) ->> 'error' like '%safe runner has been changed%' $q$);
+select pg_temp.t('db', 'SQL support: put the runner back', $q$ select pg_temp.alter_runner(false) $q$);
+select pg_temp.t('db', 'SQL support: failed one changed nothing', $q$
+  select e.mobile is distinct from '7777777777' and r.status = 'failed' from public.employees e, support_admin.change_requests r where e.email = 'staff4@demo-hrms.test' and r.id = {{chg8}} $q$);
+select pg_temp.t('db', 'SQL support: switch the login off', $q$ select support_admin.remove_login('demosupport') like 'Login sql_demosupport switched off%' $q$);
+select pg_temp.t('db', 'SQL support: login can no longer sign in', $q$ select not rolcanlogin from pg_roles where rolname = 'sql_demosupport' $q$);
 
 -- ============================================================== scheduled jobs
 select pg_temp.t('db', 'job: missed punch-in alerts run', $q$ select public.notify_missed_punchins(now())::text $q$);

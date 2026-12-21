@@ -15,6 +15,7 @@ import { fmtTime } from '../../lib/dates.js';
 const DECISION = { present: 'Present', half_day: 'Half day', absent: 'Absent' };
 import { todayIST, addDays } from '../../lib/dates.js';
 import { fmtDate } from '../../lib/dates.js';
+import SupportChanges from '../../components/SupportChanges.jsx';
 
 // Words for the request log tab.
 const KIND = { leave: 'Leave', attendance_change: 'Attendance', regularisation: 'Regularisation', profile_change: 'Profile change', late: 'Late arrival', work_mode: 'Work mode' };
@@ -24,7 +25,9 @@ const stamp = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', m
 const range = (l) => (l.from_date === l.to_date ? fmtDate(l.from_date) : `${fmtDate(l.from_date, { noYear: true })} – ${fmtDate(l.to_date)}`);
 
 export default function LeaveApprovals() {
-  const { settings, holidays, refreshPending } = useApp();
+  const { settings, holidays, refreshPending, me } = useApp();
+  // Data changes from the SQL support person: HR Admin only (the database refuses anyone else).
+  const [dataPending, setDataPending] = useState(null);
   const toast = useToast();
   const [tab, setTab] = useState('waiting');
   const [filter, setFilter] = useState('');
@@ -99,7 +102,7 @@ export default function LeaveApprovals() {
     <div>
       <PageHeader title="Approvals" subtitle="Leave, late arrivals, work-from-elsewhere days, regularisation and profile changes — one tap each." />
       {/* The tabs wrap onto a second row on narrower screens, so every tab (including Balances) can be seen and tapped. */}
-      <Segmented id="la-tab" value={tab} onChange={(t) => { setTab(t); setFilter(''); }} className="mb-4 max-w-full flex-wrap" options={[{ value: 'waiting', label: 'Leave', badge: waiting.length || null }, { value: 'late', label: 'Late & work mode', badge: latePending.length || null }, { value: 'reg', label: 'Regularisation', badge: regPending.length || null }, { value: 'punchout', label: 'Requests', badge: fixPending.length || null }, { value: 'network', label: 'Outside office network', badge: (ipFlags.data || []).length || null }, { value: 'profile', label: 'Profile changes', badge: pcrPending.length || null }, { value: 'all', label: 'All leave' }, { value: 'balances', label: 'Balances' }, { value: 'log', label: 'Request log' }]} />
+      <Segmented id="la-tab" value={tab} onChange={(t) => { setTab(t); setFilter(''); }} className="mb-4 max-w-full flex-wrap" options={[{ value: 'waiting', label: 'Leave', badge: waiting.length || null }, { value: 'late', label: 'Late & work mode', badge: latePending.length || null }, { value: 'reg', label: 'Regularisation', badge: regPending.length || null }, { value: 'punchout', label: 'Requests', badge: fixPending.length || null }, { value: 'network', label: 'Outside office network', badge: (ipFlags.data || []).length || null }, { value: 'profile', label: 'Profile changes', badge: pcrPending.length || null }, { value: 'all', label: 'All leave' }, { value: 'balances', label: 'Balances' }, { value: 'log', label: 'Request log' }, ...(me?.role === 'admin' ? [{ value: 'data', label: 'Data changes', badge: dataPending || null }] : [])]} />
       <ErrorNote error={emps.error || leaves.error} onRetry={leaves.reload} />
 
       {loading ? <div className="card p-5"><SkeletonRows rows={5} /></div> : tab === 'waiting' ? (
@@ -211,6 +214,8 @@ export default function LeaveApprovals() {
             ); })}
           </div>
         )
+      ) : tab === 'data' ? (
+        <SupportChanges onCount={setDataPending} />
       ) : tab === 'log' ? (
         <section className="card overflow-hidden">
           <div className="p-4 border-b border-line/70 max-w-xs"><Select aria-label="Filter by kind of request" name="log-filter" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">All requests</option>{Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></div>

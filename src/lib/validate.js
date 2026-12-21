@@ -3,6 +3,9 @@ export const isPAN = (s) => /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(String(s || '').toUpp
 export const isMobile = (s) => /^\d{10}$/.test(String(s || '').replace(/[\s-]/g, ''));
 export const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || ''));
 export const maskAadhaar = (s) => { const d = String(s || '').replace(/\D/g, ''); return d ? 'XXXX XXXX ' + d.slice(-4) : '—'; };
+// PAN as everyone sees it by default: ABCDE1234F -> ABC****34F (the database sends it like this too).
+export const maskPan = (s) => { const v = String(s || '').trim().toUpperCase(); return !v ? '' : v.includes('*') ? v : v.length === 10 ? `${v.slice(0, 3)}****${v.slice(-3)}` : '**********'; };
+export const isMaskedPan = (s) => String(s || '').includes('*');
 
 /** Returns { field: message } for anything wrong with an employee record. */
 export function validateEmployee(e) {
@@ -12,7 +15,8 @@ export function validateEmployee(e) {
   if (!isEmail(e.email)) err.email = 'Enter a valid work email — this is what they sign in with.';
   if (e.mobile && !isMobile(e.mobile)) err.mobile = 'Mobile must be 10 digits, without +91.';
   if (e.aadhaar && !isAadhaar(e.aadhaar)) err.aadhaar = 'Aadhaar must be exactly 12 digits.';
-  if (e.pan && !isPAN(e.pan)) err.pan = 'PAN must look like ABCDE1234F (5 letters, 4 digits, 1 letter).';
+  // A masked PAN (ABC****34F) means "not changed"; anything else typed must be a full PAN.
+  if (e.pan && !isMaskedPan(e.pan) && !isPAN(e.pan)) err.pan = 'PAN must look like ABCDE1234F (5 letters, 4 digits, 1 letter).';
   if (e.bank_account && !/^\d{9,18}$/.test(String(e.bank_account).replace(/\s/g, ''))) err.bank_account = 'Bank account number must be 9 to 18 digits.';
   if (e.ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(String(e.ifsc).toUpperCase())) err.ifsc = 'IFSC must look like HDFC0001234 (11 characters).';
   if (e.uan && !/^\d{12}$/.test(e.uan)) err.uan = 'UAN must be 12 digits.';

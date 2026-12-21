@@ -82,4 +82,26 @@ export function payrollWorkbook({ ym, slips }) {
   return wb;
 }
 
+/**
+ * Statutory / payroll file with full PAN (TDS, Form 24Q, EPF, ESIC). Only made from
+ * compliance_pan_export(), which only HR Admin and Payroll may call and which logs every row.
+ */
+export function complianceWorkbook({ ym, purpose, people, slips = [] }) {
+  const bySlip = new Map(slips.map((s) => [s.employee.id, s]));
+  const rows = people.map((p) => {
+    const s = bySlip.get(p.employee_id);
+    return {
+      'Employee ID': p.emp_code, Name: p.full_name, PAN: p.pan || '', UAN: p.uan || '', 'ESIC number': p.esic_no || '',
+      'Gross pay': s ? s.earnings.reduce((a, x) => a + (x.amount || 0), 0) : '', 'Net pay': s ? s.net_pay : '',
+    };
+  });
+  const head = [[`Unmasked for compliance: ${purpose}`], [`Month: ${monthLabel(ym)}`], [`Made: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}. Keep this file secure.`], []];
+  const ws = XLSX.utils.aoa_to_sheet(head);
+  XLSX.utils.sheet_add_json(ws, rows, { origin: head.length });
+  ws['!cols'] = [{ wch: 12 }, { wch: 24 }, { wch: 13 }, { wch: 14 }, { wch: 18 }, { wch: 12 }, { wch: 12 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, `Compliance ${ym}`);
+  return wb;
+}
+
 export { XLSX, fmtDate };

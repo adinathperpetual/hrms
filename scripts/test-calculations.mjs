@@ -8,7 +8,8 @@ import { amountInWords, numberToWordsIndian } from '../src/lib/money.js';
 import { eachDay, dow } from '../src/lib/dates.js';
 import { nearestOffice, gpsReadingProblem, travel, isImpossibleTravel } from '../src/lib/geo.js';
 import { lateCheck } from '../src/lib/late.js';
-import { isPAN, isAadhaar, isMobile, maskAadhaar, isIpRange, ipInRanges } from '../src/lib/validate.js';
+import { isPAN, isAadhaar, isMobile, maskAadhaar, isIpRange, ipInRanges, maskPan, isMaskedPan, validateEmployee } from '../src/lib/validate.js';
+import { canSeeFullPan } from '../src/lib/roles.js';
 import { signOffText } from '../src/lib/signOff.js';
 import { companyHead } from '../src/lib/pdfCommon.js';
 
@@ -379,6 +380,25 @@ ok('Own words with {company}; an empty box prints nothing (no default words)', (
   assert.equal(signOffText({ sign_off_payslip: 'Signed digitally.' }, 'payslip', 'Acme'), 'Signed digitally.');
   assert.equal(companyHead({ sign_off_letter: 'Thanks,' }, 'letter').signOff.letter, 'Thanks,');
   assert.ok(!Object.keys(companyHead({ sign_off_letter: 'Thanks,' }, 'letter')).includes('signOff')); // not printed as a letterhead field
+});
+
+ok('PAN masked by role (21 Dec)', () => {
+  assert.equal(maskPan('abcde1234f'), 'ABC****34F');
+  assert.equal(maskPan('ABC****34F'), 'ABC****34F');
+  assert.equal(maskPan(''), '');
+  assert.ok(isMaskedPan('ABC****34F') && !isMaskedPan('ABCDE1234F'));
+  const base = { emp_code: 'E1', full_name: 'A', email: 'a@b.co', joining_date: '2026-01-01', monthly_salary: 1 };
+  assert.equal(validateEmployee({ ...base, pan: 'ABC****34F' }).pan, undefined); // masked = unchanged, allowed
+  assert.ok(validateEmployee({ ...base, pan: 'ABC12' }).pan);
+  // who may see full PAN: admin (HR Admin), HR with payroll access (Payroll); nobody else
+  assert.ok(canSeeFullPan({ active: true, role: 'admin' }));
+  assert.ok(canSeeFullPan({ active: true, role: 'hr', payroll_access: true }));
+  assert.ok(!canSeeFullPan({ active: true, role: 'hr' }));
+  assert.ok(!canSeeFullPan({ active: true, role: 'manager', payroll_access: true }));
+  assert.ok(!canSeeFullPan({ active: false, role: 'admin' }));
+  // payslips keep only the masked PAN
+  const slip = buildPayslip({ employee: { id: 'p1', emp_code: 'E9', full_name: 'P', joining_date: '2025-01-01', monthly_salary: 30000, pan: 'ABCDE1234F' }, ym: '2026-11', attendance: [], leaves: [], holidays: [], settings, adjustment: {}, today: '2026-12-05' });
+  assert.equal(slip.employee.pan, 'ABC****34F');
 });
 
 console.log(`\nAll ${n} calculation checks passed.\n`);

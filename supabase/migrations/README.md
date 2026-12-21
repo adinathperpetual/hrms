@@ -75,3 +75,20 @@ d36e780 and db0ade1 on main.
   signed and sent an alert to Google's push service for a test device, and removed the device when
   Google answered that it doesn't exist.
 - Undo: run `2026-12-12_web_push_UNDO.sql`, delete the `send-push` function, then revert the app commits.
+
+### 21 Dec 2026: PAN masked by role, compliance export, email log and activity log by SQL only
+- `2026-12-21_pan_masking.sql` (needs `2026-12-19_kyc_encryption.sql`):
+  - PAN comes from the database as ABC****34F for everyone (Employees, Profile, payroll, standard Excel,
+    payslips). Full PAN only through `reveal_pan()` ("View full PAN") and `compliance_pan_export()`
+    ("Export unmasked for compliance" on Payroll). Allowed: role admin (HR Admin) and role hr with
+    `payroll_access` on (Payroll; only an admin can switch it). A person may reveal their own PAN.
+    Every reveal and every exported row goes to `audit_logs` (`pan.view`, `pan.export_unmasked`).
+  - `pan_masked` and `pan_hash` (keyed SHA-256) kept beside the encrypted PAN: `pan_matches()`,
+    `find_employee_by_pan()`, and the same PAN can't be on two active employees of one company.
+  - Payslips keep only the masked PAN (trigger `hrms_payslip_mask_pan`).
+  - The email log (`outbox`) can't be read from the app; HR can still queue emails.
+  - `access_log`: sign-ins, sign-outs, app opens, screens opened, Excel exports. SQL only.
+- How to read the logs: `docs/pan-and-logs-sql-guide.md`.
+- Order: apply the database change first, then deploy the app (the app sends `payroll_access`).
+- Tests: `supabase/tests/90_every_feature.sql` (PAN, email log and activity log sections), `npm run test:calc`.
+- Undo: run `2026-12-21_pan_masking_UNDO.sql`, then revert the app commit.

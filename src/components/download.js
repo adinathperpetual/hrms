@@ -25,6 +25,8 @@ async function nativeShare(bytes, filename, title) {
 
 export async function saveWorkbook(wb, filename) {
   const XLSX = await import('xlsx');
+  // Every Excel file made in the app is written to the activity log (SQL only).
+  import('../data/api.js').then(({ api }) => api.logActivity?.('report.export', { file: filename }), () => {});
   if (native()) return saveBytes(new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx', compression: true })), filename);
   XLSX.writeFile(wb, filename, { compression: true });
 }

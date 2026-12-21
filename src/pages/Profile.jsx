@@ -14,6 +14,7 @@ import { maskAadhaar } from '../lib/validate.js';
 import { inr } from '../lib/money.js';
 import { isHrRole, roleLabel } from '../lib/roles.js';
 import ComplianceList from '../components/ComplianceList.jsx';
+import PanReveal from '../components/PanReveal.jsx';
 import { EMPLOYEE_GROUPS, itemsFor, progress } from '../lib/compliance.js';
 import { hasFeature } from '../lib/features.js';
 
@@ -54,7 +55,7 @@ export default function Profile() {
   const rows = [
     ['Employee ID', me.emp_code], ['Work email', me.email], ['Mobile', me.mobile || '—'], ['Date of birth', fmtDate(me.dob)],
     ['Joining date', fmtDate(me.joining_date)], ['Department', me.department || '—'], ['Designation', me.designation || '—'],
-    ['PAN', me.pan || '—'], ['Aadhaar', maskAadhaar(me.aadhaar)], ['Bank account', me.bank_account ? `•••• ${String(me.bank_account).slice(-4)}` : '—'], ['IFSC', me.ifsc || '—'], ['UAN (PF)', me.uan || '—'], ['ESIC number', me.esic_no || '—'], ['Address', me.address || '—'], ['Monthly salary', inr(me.monthly_salary)],
+    ['PAN', <PanReveal key="pan" employeeId={me.id} pan={me.pan} canReveal />], ['Aadhaar', maskAadhaar(me.aadhaar)], ['Bank account', me.bank_account ? `•••• ${String(me.bank_account).slice(-4)}` : '—'], ['IFSC', me.ifsc || '—'], ['UAN (PF)', me.uan || '—'], ['ESIC number', me.esic_no || '—'], ['Address', me.address || '—'], ['Monthly salary', inr(me.monthly_salary)],
   ];
 
   return (

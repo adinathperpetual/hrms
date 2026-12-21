@@ -5,7 +5,8 @@ import Logo from './Logo.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import { Avatar } from './ui.jsx';
 import { useApp } from './AppContext.jsx';
-import { IS_DEMO } from '../data/api.js';
+import { useEffect } from 'react';
+import { api, IS_DEMO } from '../data/api.js';
 import { isHrRole, isSettingsAdminRole, SETTINGS_ADMIN_PAGES, roleLabel } from '../lib/roles.js';
 import { pageAllowed } from '../lib/features.js';
 
@@ -149,6 +150,8 @@ export default function Layout({ onSignOut, pending }) {
   const { me } = useApp();
   const location = useLocation();
   const outlet = useOutlet();
+  // Each screen opened goes to the activity log (SQL only), with the sign-ins and exports.
+  useEffect(() => { api.logActivity?.('screen.open', { path: location.pathname }); }, [location.pathname]);
   const reduce = useReducedMotion();
   return (
     <div className="min-h-[100dvh]">

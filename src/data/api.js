@@ -8,7 +8,8 @@ import { nearestOffice, fmtDistance } from '../lib/geo.js';
 import { validateLeaveRequest, leaveSummary } from '../lib/leave.js';
 import { buildPayslip } from '../lib/payroll.js';
 import { lateCheck } from '../lib/late.js';
-import { isHrRole } from '../lib/roles.js';
+import { isHrRole, canSeeFullPan } from '../lib/roles.js';
+import { maskPan } from '../lib/validate.js';
 import { ALL_ON } from '../lib/features.js';
 
 const env = import.meta.env;
@@ -60,7 +61,7 @@ export function companyCode() {
 }
 
 const blankToNull = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === '' ? null : v]));
-const EMP_FIELDS = ['emp_code', 'full_name', 'email', 'mobile', 'dob', 'joining_date', 'aadhaar', 'pan', 'address', 'department', 'designation', 'monthly_salary', 'opening_leave', 'role', 'active', 'reports_to', 'bank_account', 'ifsc', 'uan', 'esic_no'];
+const EMP_FIELDS = ['emp_code', 'full_name', 'email', 'mobile', 'dob', 'joining_date', 'aadhaar', 'pan', 'address', 'department', 'designation', 'monthly_salary', 'opening_leave', 'role', 'active', 'reports_to', 'bank_account', 'ifsc', 'uan', 'esic_no', 'payroll_access'];
 
 // ---------------------------------------------------------------- live
 function liveApi() {
@@ -103,7 +104,7 @@ function liveApi() {
     async init() { await sb.auth.getSession(); },
     async getSession() { return (await sb.auth.getSession()).data.session; },
     onAuth(cb) { const { data } = sb.auth.onAuthStateChange((event, session) => cb(event, session)); return () => data.subscription.unsubscribe(); },
-    async signIn(email, password) { unwrap(await sb.auth.signInWithPassword({ email: email.trim(), password })); },
+    async signIn(email, password) { unwrap(await sb.auth.signInWithPassword({ email: email.trim(), password })); sb.rpc('log_activity', { p_action: 'session.sign_in', p_detail: { device: navigator.userAgent.slice(0, 200) } }).then(() => {}, () => {}); },
     async signUp(email, password) {
       const data = unwrap(await sb.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: redirect() } }));
       return { needsConfirmation: !data.session };
@@ -112,7 +113,7 @@ function liveApi() {
     async verifyRecovery(email, code) { unwrap(await sb.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'recovery' })); },
     async verifyTokenHash(token_hash) { unwrap(await sb.auth.verifyOtp({ token_hash, type: 'recovery' })); },
     async updatePassword(password) { unwrap(await sb.auth.updateUser({ password })); },
-    async signOut() { await sb.auth.signOut(); },
+    async signOut() { await sb.rpc('log_activity', { p_action: 'session.sign_out', p_detail: null }).then(() => {}, () => {}); await sb.auth.signOut(); },
     async me() {
       const { data: { user } } = await sb.auth.getUser();
       if (!user) return null;
@@ -209,7 +210,9 @@ function liveApi() {
       const row = blankToNull(Object.fromEntries(EMP_FIELDS.map((k) => [k, e[k]])));
       // KYC numbers: an empty box is sent as '' so the database clears that number
       // (null would mean "leave it as it is"). The database stores them encrypted.
-      row.pan = row.pan ? row.pan.toUpperCase() : '';
+      // PAN comes back masked (ABC****34F); sending it back unchanged means "keep the stored PAN" (null).
+      row.pan = !row.pan ? '' : row.pan.includes('*') ? null : row.pan.toUpperCase();
+      row.payroll_access = !!row.payroll_access;
       row.aadhaar = row.aadhaar ? String(row.aadhaar).replace(/\s/g, '') : '';
       row.bank_account = row.bank_account ? String(row.bank_account).replace(/\s/g, '') : '';
       row.ifsc = row.ifsc ? row.ifsc.toUpperCase() : '';
@@ -294,9 +297,14 @@ function liveApi() {
     },
     async updateCompanyDoc(d) { return unwrap(await sb.from('company_documents').update({ title: d.title, category: d.category, onboarding: !!d.onboarding }).eq('id', d.id).select().single()); },
     async deleteCompanyDoc(d) { await sb.storage.from('company-docs').remove([d.file_path]); unwrap(await sb.from('company_documents').delete().eq('id', d.id)); },
-    async queueEmail(payload) { const { data: { user } } = await sb.auth.getUser(); return unwrap(await sb.from('outbox').insert({ kind: 'email', payload, created_by: user?.id }).select().single()); },
-    async queuePayslips(payload) { const { data: { user } } = await sb.auth.getUser(); return unwrap(await sb.from('outbox').insert({ kind: 'payslips', payload, created_by: user?.id }).select().single()); },
-    async listOutbox() { return unwrap(await sb.from('outbox').select('id, kind, payload, status, error, created_at, sent_at').order('created_at', { ascending: false }).limit(20)); },
+    // Emails are queued in the outbox. The outbox (email log) can't be read from the app; read it with SQL.
+    async queueEmail(payload) { const { data: { user } } = await sb.auth.getUser(); unwrap(await sb.from('outbox').insert({ kind: 'email', payload, created_by: user?.id })); return { queued: true }; },
+    async queuePayslips(payload) { const { data: { user } } = await sb.auth.getUser(); unwrap(await sb.from('outbox').insert({ kind: 'payslips', payload, created_by: user?.id })); return { queued: true }; },
+    // Full PAN: only HR Admin, Payroll or the person themselves; the database logs every call.
+    async revealPan(employeeId) { return unwrap(await sb.rpc('reveal_pan', { p_emp: employeeId })); },
+    async compliancePanExport(purpose) { return unwrap(await sb.rpc('compliance_pan_export', { p_purpose: purpose })); },
+    // Sign-ins, app opens, screens and Excel exports, kept in access_log (SQL only). Never blocks the app.
+    logActivity(action, detail) { sb.rpc('log_activity', { p_action: action, p_detail: detail || null }).then(() => {}, () => {}); },
     async importAttendance({ attendance, leaves }) {
       for (let i = 0; i < attendance.length; i += 500) unwrap(await sb.from('attendance').upsert(attendance.slice(i, i + 500), { onConflict: 'employee_id,work_date' }));
       for (let i = 0; i < leaves.length; i += 500) unwrap(await sb.from('leave_requests').insert(leaves.slice(i, i + 500)));
@@ -433,11 +441,28 @@ function demoApi() {
     async deleteHoliday(date) { requireHr(); await wait(); db.holidays = db.holidays.filter((h) => h.date !== date); save(); },
     async saveHolidays(list) { requireHr(); await wait(); const m = new Map(db.holidays.map((h) => [h.date, h])); list.forEach((h) => m.set(h.date, { date: h.date, name: h.name })); db.holidays = [...m.values()].sort((a, b) => a.date.localeCompare(b.date)); save(); return list; },
     async myTeam() { await wait(80); return db.employees.filter((e) => e.reports_to === uid()).map((e) => ({ employee_id: e.id, emp_code: e.emp_code, full_name: e.full_name, designation: e.designation, department: e.department })); },
-    async listEmployees() { await wait(); return clone(isHr() ? db.employees : db.employees.filter((e) => e.id === uid())); },
+    // PAN comes back masked, as from the live database; revealPan gives the full one.
+    async listEmployees() { await wait(); return clone(isHr() ? db.employees : db.employees.filter((e) => e.id === uid())).map((e) => ({ ...e, pan: maskPan(e.pan) })); },
+    async revealPan(employeeId) {
+      await wait(150);
+      const e = db.employees.find((x) => x.id === employeeId);
+      if (!e) throw new DemoError('Employee not found.');
+      if (e.id !== uid() && !canSeeFullPan(me())) throw new DemoError('Only HR Admin and Payroll can see the full PAN.');
+      return e.pan || null;
+    },
+    async compliancePanExport(purpose) {
+      await wait();
+      if (!canSeeFullPan(me())) throw new DemoError('Only HR Admin and Payroll can export unmasked PAN.');
+      if (!String(purpose || '').trim()) throw new DemoError('Say what the export is for (for example TDS / Form 24Q).');
+      return db.employees.filter((e) => e.role !== 'settings_admin').map((e) => ({ employee_id: e.id, emp_code: e.emp_code, full_name: e.full_name, pan: e.pan || null, uan: e.uan || null, esic_no: e.esic_no || null }));
+    },
+    logActivity() {},
     async saveEmployee(e) {
       requireHr(); await wait();
       const row = blankToNull(Object.fromEntries(EMP_FIELDS.map((k) => [k, e[k]])));
       row.email = row.email.trim().toLowerCase(); row.pan = row.pan ? row.pan.toUpperCase() : null;
+      if (row.pan?.includes('*')) delete row.pan; // masked = keep the stored PAN
+      if (e.id && !!row.payroll_access !== !!db.employees.find((x) => x.id === e.id)?.payroll_access && me()?.role !== 'admin') throw new DemoError('Only an admin can give or remove payroll access.');
       if (db.employees.some((x) => x.id !== e.id && x.emp_code === row.emp_code)) throw new DemoError('duplicate key emp_code');
       if (db.employees.some((x) => x.id !== e.id && x.email === row.email)) throw new DemoError('duplicate key email');
       if (e.id) db.employees = db.employees.map((x) => (x.id === e.id ? { ...x, ...row } : x));
@@ -619,7 +644,6 @@ function demoApi() {
     async deleteCompanyDoc(d) { requireHr(); await wait(); db.companyDocs = (db.companyDocs || []).filter((x) => x.id !== d.id); save(); },
     async queueEmail(payload) { requireHr(); await wait(); const row = { id: ++db.seq, kind: 'email', payload, status: 'queued', created_at: new Date().toISOString() }; db.outbox = [row, ...(db.outbox || [])]; save(); return row; },
     async queuePayslips(payload) { requireHr(); await wait(); const row = { id: ++db.seq, kind: 'payslips', payload, status: 'queued', created_at: new Date().toISOString() }; db.outbox = [row, ...(db.outbox || [])]; save(); return row; },
-    async listOutbox() { await wait(80); return clone(db.outbox || []); },
     async importAttendance({ attendance, leaves }) {
       requireHr(); await wait(400);
       for (const a of attendance) { const i = db.attendance.findIndex((x) => x.employee_id === a.employee_id && x.work_date === a.work_date); if (i >= 0) db.attendance[i] = { ...db.attendance[i], ...a }; else db.attendance.push({ ...a, id: ++db.seq }); }

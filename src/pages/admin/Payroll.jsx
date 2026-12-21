@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Eye, Banknote, FileStack, Send, Mail } from 'lucide-react';
+import { Download, Eye, Banknote, FileStack, Send, Mail, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../components/AppContext.jsx';
 import { hasFeature } from '../../lib/features.js';
 import { useAsync } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
-import { PageHeader, MonthSwitcher, ErrorNote, Skeleton, EmptyState, CountUp, Avatar } from '../../components/ui.jsx';
+import { PageHeader, MonthSwitcher, ErrorNote, Skeleton, EmptyState, CountUp, Avatar, Select } from '../../components/ui.jsx';
 import { companyHead } from '../../lib/pdfCommon.js';
 import DocViewer from '../../components/DocViewer.jsx';
-import EmailLog from '../../components/EmailLog.jsx';
+import Modal from '../../components/Modal.jsx';
+import { canSeeFullPan } from '../../lib/roles.js';
 import { api, friendlyError } from '../../data/api.js';
 import { todayIST, monthOf, prevMonth, monthStart, monthEnd, monthLabel } from '../../lib/dates.js';
 import { buildPayroll } from '../../lib/payroll.js';
@@ -26,7 +27,8 @@ function MoneyInput({ value, onCommit, label }) {
 }
 
 export default function Payroll() {
-  const { settings, holidays, features } = useApp();
+  const { settings, holidays, features, me } = useApp();
+  const fullPan = canSeeFullPan(me); // HR Admin and Payroll only; the database checks again and logs each row
   const canEmail = hasFeature(features, 'payslip_emails'); // the company's package may not include payslip emails
   const toast = useToast();
   const brand = useBrand();
@@ -39,7 +41,7 @@ export default function Payroll() {
   const leaves = useAsync(() => api.listLeaves(), []);
   const adj = useAsync(() => api.listAdjustments(ym), [ym]);
   const [gen, setGen] = useState('');
-  const [logKey, setLogKey] = useState(0); // bump to refresh the email log after queuing emails
+  const [comp, setComp] = useState(null); // "Export unmasked for compliance" dialog: { purpose, busy }
 
   const slips = useMemo(() => {
     if (!emps.data || !att.data || !leaves.data || !adj.data) return null;
@@ -73,8 +75,7 @@ export default function Payroll() {
     if (!employeeId && !window.confirm(`Email the ${monthLabel(ym)} salary slip and leave report to all ${slips.length} employees? Anyone already emailed for this month is skipped.`)) return;
     try {
       await api.queuePayslips({ month: ym, employee_code: employeeId ? slips.find((x) => x.employee.id === employeeId)?.employee.emp_code : null, resend: !!employeeId });
-      setLogKey((k) => k + 1);
-      toast.success('Emails queued', { detail: `${employeeId ? 'Salary slip' : 'Salary slips'} and leave report${employeeId ? '' : 's'} go out within about 10 minutes. Check the Email log below.` });
+      toast.success('Emails queued', { detail: `${employeeId ? 'Salary slip' : 'Salary slips'} and leave report${employeeId ? '' : 's'} go out within about 10 minutes.` });
     } catch (e) { toast.error('Couldn’t queue the emails', { detail: friendlyError(e) }); }
   };
   const downloadAll = async () => {
@@ -86,13 +87,23 @@ export default function Payroll() {
     } catch (e) { toast.error('Couldn’t create the PDF', { detail: friendlyError(e) }); } finally { setGen(''); }
   };
 
+  const exportCompliance = async () => {
+    setComp((c) => ({ ...c, busy: true }));
+    try {
+      const people = await api.compliancePanExport(comp.purpose);
+      await saveWorkbook((await import('../../lib/report.js')).complianceWorkbook({ ym, purpose: comp.purpose, people, slips: slips || [] }), `Compliance-${ym}-unmasked.xlsx`);
+      toast.success('Compliance file exported', { detail: `${people.length} people · full PAN · this export is logged` });
+      setComp(null);
+    } catch (e) { toast.error('Couldn’t export', { detail: friendlyError(e) }); setComp((c) => c && { ...c, busy: false }); }
+  };
+
   const exportX = async () => { await saveWorkbook((await import('../../lib/report.js')).payrollWorkbook({ ym, slips }), `Payroll-${ym}.xlsx`); toast.success('Payroll exported for the bank', { detail: `${monthLabel(ym)} · ${inr(total)}` }); };
 
   const loading = !slips;
   return (
     <div>
       <PageHeader title="Payroll" subtitle="Bonus, incentive, travel expense and other deduction save as you leave each box. Travel expense is paid in full on top of salary. Slips are emailed on the 5th."
-        actions={<><MonthSwitcher value={ym} onChange={setYm} max={monthOf(today)} /><button className="btn-outline" onClick={exportX} disabled={!slips?.length}><Download className="w-4 h-4" />Excel for bank</button></>} />
+        actions={<><MonthSwitcher value={ym} onChange={setYm} max={monthOf(today)} /><button className="btn-outline" onClick={exportX} disabled={!slips?.length}><Download className="w-4 h-4" />Excel for bank</button>{fullPan && <button className="btn-outline" onClick={() => setComp({ purpose: 'TDS / Form 24Q', busy: false })} disabled={!slips}><ShieldCheck className="w-4 h-4" />Export unmasked for compliance</button>}</>} />
       <ErrorNote error={emps.error || att.error || leaves.error || adj.error} onRetry={() => { att.reload(); adj.reload(); }} />
 
       <section className="rounded-3xl bg-navy text-white p-5 sm:p-7 mb-5 flex flex-wrap items-end justify-between gap-4">
@@ -144,7 +155,17 @@ export default function Payroll() {
         )}
       </section>
 
-      <EmailLog key={logKey} />
+      <Modal open={!!comp} onClose={() => setComp(null)} title="Export unmasked for compliance" subtitle={`${monthLabel(ym)} · full PAN, UAN and ESIC number`}
+        footer={<><button type="button" className="btn-ghost" onClick={() => setComp(null)}>Cancel</button><button type="button" className="btn-primary" onClick={exportCompliance} disabled={comp?.busy}>{comp?.busy ? 'Exporting…' : 'Export'}</button></>}>
+        {comp && (
+          <div className="grid gap-4">
+            <Select label="What is it for?" name="purpose" value={comp.purpose} onChange={(e) => setComp((c) => ({ ...c, purpose: e.target.value }))}>
+              {['TDS / Form 24Q', 'EPF return', 'ESIC return', 'Other statutory filing'].map((p) => <option key={p} value={p}>{p}</option>)}
+            </Select>
+            <p className="text-[14px] text-muted">The file has everyone’s full PAN. Your name, each employee and the time are written to the audit log. The standard Excel files keep PAN masked.</p>
+          </div>
+        )}
+      </Modal>
       <DocViewer open={!!preview} onClose={() => setPreview(null)} title={preview ? `Slip preview — ${preview.s.employee.full_name}` : ''} subtitle={preview ? monthLabel(ym) : ''}
         bytes={preview?.bytes} name={preview ? `Salary-slip-${preview.s.employee.emp_code}-${ym}.pdf` : 'slip.pdf'} />
     </div>

@@ -19,6 +19,11 @@ export const hasDesk = (role) => isHrRole(role) || isSettingsAdminRole(role);
 // The only desk pages a settings admin may open.
 export const SETTINGS_ADMIN_PAGES = ['/hr/settings', '/hr/compliance'];
 
+// Who may see full PAN ("View full PAN" and "Export unmasked for compliance"):
+// HR Admin = the admin role; Payroll = an HR person whose "Payroll access" switch is on.
+// General HR, managers and staff always see ABC****34F. The database enforces this (can_see_full_pan()).
+export const canSeeFullPan = (me) => !!me?.active && (me.role === 'admin' || (me.role === 'hr' && !!me.payroll_access));
+
 // Plain name of a role for screens and Excel files, e.g. 'hr' -> 'HR'.
 export const roleLabel = (role) => ROLE_LABELS[role] || 'Employee';
 

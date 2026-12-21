@@ -2,6 +2,7 @@
 // the in-app payslip download and the monthly email job.
 import { monthDays, summarize } from './attendance.js';
 import { parseMonth, daysInMonth, todayIST } from './dates.js';
+import { maskPan } from './validate.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
 
@@ -45,7 +46,7 @@ export function buildPayslip({ employee, ym, attendance, leaves, holidays, setti
     employee: {
       id: employee.id, emp_code: employee.emp_code, full_name: employee.full_name, email: employee.email,
       designation: employee.designation || '', department: employee.department || '',
-      joining_date: employee.joining_date, pan: employee.pan || '', aadhaar_last4: aad ? aad.slice(-4) : '',
+      joining_date: employee.joining_date, pan: maskPan(employee.pan) /* slips keep only ABC****34F */, aadhaar_last4: aad ? aad.slice(-4) : '',
     },
     days_in_month: summary.days_in_month,
     lop_days: summary.lop_days,

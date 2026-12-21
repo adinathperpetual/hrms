@@ -182,7 +182,7 @@ select pg_temp.t('anon', 'signed out: no attendance', $q$ select count(*) = 0 fr
 
 -- ============================================================== who sees what
 select pg_temp.t('e1', 'staff: sees only their own record', $q$ select count(*) = 1 from public.employees $q$);
-select pg_temp.t('e1', 'staff: sees own KYC (PAN)', $q$ select public.employee_kyc('{{e1_id}}') ->> 'pan' = 'ABCDE1234F' $q$);
+select pg_temp.t('e1', 'staff: sees own KYC (PAN, masked)', $q$ select public.employee_kyc('{{e1_id}}') ->> 'pan' = 'ABC****34F' $q$);
 select pg_temp.t('e2', 'staff: cannot see another person''s KYC or salary', $q$ select count(*) = 0 from public.employees where email = 'staff1@demo-hrms.test' $q$);
 select pg_temp.t('mgr', 'manager: sees own record only in the staff table', $q$ select count(*) = 1 from public.employees $q$);
 select pg_temp.t('mgr', 'manager: My team lists their 3 staff', $q$ select count(*) = 3 from public.my_team() $q$);
@@ -213,8 +213,8 @@ select pg_temp.t('e2', 'KYC: other staff cannot read it', $q$ select public.empl
 select pg_temp.t('mgr', 'KYC: manager cannot read it', $q$ select public.employee_kyc('{{e1_id}}')::text $q$, 'error:Only the employee or HR');
 select pg_temp.t('sa', 'KYC: Settings admin cannot read it', $q$ select public.employee_kyc('{{e1_id}}')::text $q$, 'error:Only the employee or HR');
 select pg_temp.t('anon', 'KYC: signed out cannot read it', $q$ select public.employee_kyc('{{e1_id}}')::text $q$, 'error');
-select pg_temp.t('hr', 'KYC: HR reads one person', $q$ select public.employee_kyc('{{e1_id}}') ->> 'pan' = 'ABCDE1234F' $q$);
-select pg_temp.t('hr', 'KYC: HR list for payroll and Employees', $q$ select count(*) = 1 and bool_and(bank_account = '123456789012') from public.company_kyc() $q$);
+select pg_temp.t('hr', 'KYC: HR reads one person (PAN masked)', $q$ select public.employee_kyc('{{e1_id}}') ->> 'pan' = 'ABC****34F' $q$);
+select pg_temp.t('hr', 'KYC: HR list for payroll and Employees (PAN masked)', $q$ select count(*) = 1 and bool_and(bank_account = '123456789012') and bool_and(pan = 'ABC****34F') from public.company_kyc() $q$);
 select pg_temp.t('e1', 'KYC: staff gets an empty HR list', $q$ select count(*) = 0 from public.company_kyc() $q$);
 select pg_temp.t('mgr', 'KYC: manager gets an empty HR list', $q$ select count(*) = 0 from public.company_kyc() $q$);
 select pg_temp.t('db', 'KYC: find someone in another company', $q$ select coalesce((select id::text from public.employees where company_id <> '{{co}}' limit 1), 'none') $q$, 'ok', 'other_emp');
@@ -226,9 +226,72 @@ select pg_temp.t('admin', 'KYC: editing other fields keeps the numbers', $q$
 select pg_temp.t('hr', 'KYC: numbers still there after the edit', $q$ select public.employee_kyc('{{e1_id}}') ->> 'aadhaar' = '123412341234' $q$);
 select pg_temp.t('admin', 'KYC: a wrong PAN is refused', $q$ with x as (update public.employees set pan = 'ABC12' where email = 'staff1@demo-hrms.test' returning 1) select count(*)::text from x $q$, 'error:PAN must');
 select pg_temp.t('admin', 'KYC: clear IFSC with an empty box', $q$ with x as (update public.employees set ifsc = '' where email = 'staff1@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
-select pg_temp.t('hr', 'KYC: IFSC cleared, the rest kept', $q$ select (public.employee_kyc('{{e1_id}}') ->> 'ifsc') is null and (public.employee_kyc('{{e1_id}}') ->> 'pan') = 'ABCDE1234F' $q$);
+select pg_temp.t('hr', 'KYC: IFSC cleared, the rest kept', $q$ select (public.employee_kyc('{{e1_id}}') ->> 'ifsc') is null and (public.employee_kyc('{{e1_id}}') ->> 'pan') = 'ABC****34F' $q$);
 select pg_temp.t('admin', 'KYC: put IFSC back', $q$ with x as (update public.employees set ifsc = 'hdfc0001234' where email = 'staff1@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
 select pg_temp.t('db', 'KYC: database refuses any plain-text number', $q$ select count(*) = 1 from pg_constraint where conname = 'employees_kyc_sealed' $q$);
+
+-- ============================================================== PAN masked by role (21 Dec)
+-- HR Admin = role admin; Payroll = role hr with payroll_access on; General HR = hr without it.
+select pg_temp.t('db', 'PAN: mask and fingerprint stored, no plain PAN', $q$
+  select pan_masked = 'ABC****34F' and pan_hash is not null and pan is null and position('ABCDE1234F' in coalesce(pan_hash, '')) = 0
+    from public.employees where email = 'staff1@demo-hrms.test' $q$);
+select pg_temp.t('db', 'PAN: mask format ABC****34F', $q$ select public.mask_pan('abcde1234f') = 'ABC****34F' and public.mask_pan(null) is null $q$);
+select pg_temp.t('admin', 'PAN: admin (HR Admin) may see full PAN', $q$ select public.can_see_full_pan() $q$);
+select pg_temp.t('hr', 'PAN: General HR may not', $q$ select not public.can_see_full_pan() $q$);
+select pg_temp.t('admin', 'PAN: admin list still masked by default', $q$ select bool_and(pan = 'ABC****34F') from public.company_kyc() $q$);
+select pg_temp.t('admin', 'PAN: admin View full PAN', $q$ select public.reveal_pan('{{e1_id}}') = 'ABCDE1234F' $q$);
+select pg_temp.t('db', 'PAN: the view is in the audit trail (user, employee, time, action)', $q$
+  select count(*) = 1 from public.audit_logs where action = 'pan.view' and actor_id = '{{admin}}' and target_id = '{{e1_id}}'
+     and created_at is not null and company_id = '{{co}}' $q$);
+select pg_temp.t('hr', 'PAN: General HR cannot View full PAN', $q$ select public.reveal_pan('{{e1_id}}') $q$, 'error:Only HR Admin and Payroll');
+select pg_temp.t('mgr', 'PAN: manager cannot View full PAN', $q$ select public.reveal_pan('{{e1_id}}') $q$, 'error:Only HR Admin and Payroll');
+select pg_temp.t('e2', 'PAN: other staff cannot View full PAN', $q$ select public.reveal_pan('{{e1_id}}') $q$, 'error:Only HR Admin and Payroll');
+select pg_temp.t('sa', 'PAN: Settings admin cannot View full PAN', $q$ select public.reveal_pan('{{e1_id}}') $q$, 'error:Only HR Admin and Payroll');
+select pg_temp.t('anon', 'PAN: signed out cannot View full PAN', $q$ select public.reveal_pan('{{e1_id}}') $q$, 'error');
+select pg_temp.t('db', 'PAN: refused views leave no audit row', $q$ select count(*) = 1 from public.audit_logs where action = 'pan.view' and target_id = '{{e1_id}}' $q$);
+select pg_temp.t('e1', 'PAN: staff can View their own full PAN', $q$ select public.reveal_pan('{{e1_id}}') = 'ABCDE1234F' $q$);
+select pg_temp.t('db', 'PAN: own view logged as own', $q$ select count(*) = 1 from public.audit_logs where action = 'pan.view' and actor_id = '{{e1}}' and (new_val ->> 'own')::boolean $q$);
+select pg_temp.t('hr', 'PAN: HR cannot give themselves payroll access', $q$ with x as (update public.employees set payroll_access = true where email = 'hr@demo-hrms.test' returning 1) select count(*)::text from x $q$, 'error:Only an admin');
+select pg_temp.t('admin', 'PAN: admin gives HR payroll access', $q$ with x as (update public.employees set payroll_access = true where email = 'hr@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'PAN: Payroll (HR with payroll access) may see full PAN', $q$ select public.can_see_full_pan() and public.reveal_pan('{{e1_id}}') = 'ABCDE1234F' $q$);
+select pg_temp.t('mgr', 'PAN: payroll access does nothing for a manager', $q$ select not public.can_see_full_pan() $q$);
+select pg_temp.t('hr', 'PAN: compliance export needs a purpose', $q$ select count(*)::text from public.compliance_pan_export('  ') $q$, 'error:Say what the export is for');
+select pg_temp.t('hr', 'PAN: Payroll exports unmasked for compliance', $q$
+  select count(*) >= 1 and bool_or(emp_code = 'D004' and pan = 'ABCDE1234F') from public.compliance_pan_export('TDS / Form 24Q') $q$);
+select pg_temp.t('db', 'PAN: each unmasked export row is in the audit trail', $q$
+  select count(*) = 1 from public.audit_logs where action = 'pan.export_unmasked' and actor_id = '{{hr}}' and target_id = '{{e1_id}}' and new_val ->> 'purpose' = 'TDS / Form 24Q' $q$);
+select pg_temp.t('admin', 'PAN: admin takes payroll access away', $q$ with x as (update public.employees set payroll_access = false where email = 'hr@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'PAN: General HR cannot export unmasked', $q$ select count(*)::text from public.compliance_pan_export('EPF') $q$, 'error:Only HR Admin and Payroll');
+select pg_temp.t('e1', 'PAN: staff cannot export unmasked', $q$ select count(*)::text from public.compliance_pan_export('EPF') $q$, 'error:Only HR Admin and Payroll');
+select pg_temp.t('admin', 'PAN: admin exports unmasked for compliance', $q$ select count(*) >= 1 from public.compliance_pan_export('EPF') where pan = 'ABCDE1234F' $q$);
+select pg_temp.t('e1', 'PAN: staff cannot read the audit trail', $q$ select count(*) = 0 from public.audit_logs $q$);
+select pg_temp.t('e1', 'PAN: exact match of own PAN', $q$ select public.pan_matches('{{e1_id}}', 'abcde 1234f') and not public.pan_matches('{{e1_id}}', 'ABCDE1234G') $q$);
+select pg_temp.t('hr', 'PAN: HR exact match for a tax filing', $q$ select public.pan_matches('{{e1_id}}', 'ABCDE1234F') $q$);
+select pg_temp.t('e2', 'PAN: staff cannot check someone else''s PAN', $q$ select public.pan_matches('{{e1_id}}', 'ABCDE1234F')::text $q$, 'error:Only the employee or HR');
+select pg_temp.t('hr', 'PAN: on-boarding finds who has a PAN', $q$ select count(*) = 1 and bool_and(emp_code = 'D004') from public.find_employee_by_pan('ABCDE1234F') $q$);
+select pg_temp.t('e1', 'PAN: staff cannot look up a PAN', $q$ select count(*) = 0 from public.find_employee_by_pan('ABCDE1234F') $q$);
+select pg_temp.t('admin', 'PAN: same PAN on a second active employee is refused', $q$
+  with x as (update public.employees set pan = 'ABCDE1234F' where email = 'staff2@demo-hrms.test' returning 1) select count(*)::text from x $q$, 'error:already on employee D004');
+select pg_temp.t('admin', 'PAN: saving the same PAN on the same person is fine', $q$
+  with x as (update public.employees set pan = 'ABCDE1234F' where email = 'staff1@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'PAN: payslip keeps only the masked PAN', $q$
+  with x as (insert into public.payslips (employee_id, month, data, net_pay) values ('{{e1_id}}', '2026-02-01', '{"employee":{"pan":"ABCDE1234F"},"net_pay":1}', 1)
+    on conflict (employee_id, month) do update set data = excluded.data returning data #>> '{employee,pan}') select bool_and(x = 'ABC****34F')::text from (select * from x) y(x) $q$, 'ok');
+select pg_temp.t('db', 'PAN: no full PAN in any payslip', $q$ select count(*) = 0 from public.payslips where data::text ~ '[A-Z]{5}[0-9]{4}[A-Z]' $q$);
+select pg_temp.t('db', 'PAN: remove the test payslip', $q$ with x as (delete from public.payslips where employee_id = '{{e1_id}}' and month = '2026-02-01' returning 1) select count(*) = 1 from x $q$);
+
+-- ============================================================== sign-in and screen log (SQL only)
+select pg_temp.t('e1', 'log: sign-in recorded', $q$ select public.log_activity('session.sign_in', '{"device":"test"}')::text $q$);
+select pg_temp.t('e1', 'log: screen opened recorded', $q$ select public.log_activity('screen.open', '{"path":"/profile"}')::text $q$);
+select pg_temp.t('hr', 'log: Excel export recorded', $q$ select public.log_activity('report.export', '{"report":"Employees"}')::text $q$);
+select pg_temp.t('e1', 'log: unknown action refused', $q$ select public.log_activity('anything', null)::text $q$, 'error:Unknown activity');
+select pg_temp.t('anon', 'log: signed out writes nothing', $q$ select public.log_activity('session.open', null)::text $q$, 'error');
+select pg_temp.t('db', 'log: rows saved with login, employee and time', $q$
+  select count(*) = 3 and bool_and(user_id is not null and employee_id is not null and created_at is not null and company_id = '{{co}}')
+    from public.access_log where user_id in ('{{e1}}', '{{hr}}') $q$);
+select pg_temp.t('e1', 'log: staff cannot read the log', $q$ select count(*)::text from public.access_log $q$, 'error:permission denied');
+select pg_temp.t('admin', 'log: admin cannot read the log from the app', $q$ select count(*)::text from public.access_log $q$, 'error:permission denied');
+select pg_temp.t('e1', 'log: staff cannot write the log directly', $q$ with x as (insert into public.access_log (action) values ('session.sign_in')) select 'x' $q$, 'error:permission denied');
 
 -- ============================================================== punch in and out
 select pg_temp.t('admin', 'set office start after now (on time)', $q$ with x as (update public.settings set office_start = least('{{early_start}}'::time, '23:00'), office_end = '23:59' where id = 1 returning 1) select count(*) = 1 from x $q$);
@@ -324,8 +387,13 @@ select pg_temp.t('hr', 'HR: save payslips', $q$
     on conflict (employee_id, month) do update set net_pay = excluded.net_pay returning 1) select count(*) = 2 from x $q$);
 select pg_temp.t('e1', 'staff: sees own payslip only', $q$ select count(*) = 1 from public.payslips $q$);
 select pg_temp.t('e1', 'staff: cannot save a payslip', $q$ insert into public.payslips (employee_id, month, data, net_pay) values ('{{e1_id}}', '2026-01-01', '{}', 1) returning id::text $q$, 'error');
-select pg_temp.t('hr', 'HR: queue payslip emails', $q$ with x as (insert into public.outbox (kind, payload) values ('payslips', '{"month":"test"}') returning 1) select count(*) = 1 from x $q$);
-select pg_temp.t('hr', 'HR: queue an email', $q$ with x as (insert into public.outbox (kind, payload) values ('email', '{"to":"x@demo-hrms.test"}') returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'HR: queue payslip emails', $q$ with x as (insert into public.outbox (kind, payload) values ('payslips', '{"month":"test"}')) select 'queued' $q$);
+select pg_temp.t('hr', 'HR: queue an email', $q$ with x as (insert into public.outbox (kind, payload) values ('email', '{"to":"x@demo-hrms.test"}')) select 'queued' $q$);
+select pg_temp.t('db', 'email log: both emails queued', $q$ select count(*) = 2 from public.outbox where company_id = '{{co}}' and payload::text in ('{"month": "test"}', '{"to": "x@demo-hrms.test"}') $q$);
+select pg_temp.t('hr', 'email log: HR cannot read it from the app', $q$ select count(*)::text from public.outbox $q$, 'error:permission denied');
+select pg_temp.t('admin', 'email log: admin cannot read it from the app', $q$ select count(*)::text from public.outbox $q$, 'error:permission denied');
+select pg_temp.t('hr', 'email log: HR cannot delete it', $q$ with x as (delete from public.outbox returning 1) select count(*)::text from x $q$, 'error:permission denied');
+select pg_temp.t('e1', 'email log: staff cannot queue an email', $q$ with x as (insert into public.outbox (kind, payload) values ('email', '{}')) select 'queued' $q$, 'error');
 select pg_temp.t('hr', 'HR: issue an HR letter', $q$
   with x as (insert into public.hr_documents (employee_id, doc_type, title, data, issued_on) values ('{{e1_id}}', 'experience', 'Experience letter', '{}', '{{today}}') returning 1) select count(*) = 1 from x $q$);
 select pg_temp.t('hr', 'HR: save the letterhead', $q$

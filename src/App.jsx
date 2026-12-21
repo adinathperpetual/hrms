@@ -69,7 +69,7 @@ function Shell({ initialRecovery, initialAuthError }) {
   useEffect(() => { if (initialAuthError) toast.error('That link didn’t work', { detail: initialAuthError + '. Request a new one below.' }); }, [initialAuthError, toast]);
 
   useEffect(() => {
-    api.getSession().then(setSession);
+    api.getSession().then((s) => { setSession(s); if (s) api.logActivity('session.open', { device: navigator.userAgent.slice(0, 200) }); });
     return api.onAuth((event, s) => {
       if (event === 'PASSWORD_RECOVERY') setRecovery((r) => r || { step: 'new' });
       if (event === 'SIGNED_OUT') { setBase(null); setSession(null); return; }

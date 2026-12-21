@@ -10,13 +10,13 @@ import { useToast } from '../../components/Toast.jsx';
 import { PageHeader, Avatar, ErrorNote, SkeletonRows, EmptyState, TextInput, Select, Toggle, Segmented } from '../../components/ui.jsx';
 import Modal from '../../components/Modal.jsx';
 import { api, friendlyError } from '../../data/api.js';
-import { validateEmployee, maskAadhaar } from '../../lib/validate.js';
+import { validateEmployee, maskAadhaar, isMaskedPan } from '../../lib/validate.js';
 import { saveWorkbook } from '../../components/download.js';
 import { inr } from '../../lib/money.js';
 import { fmtDate, todayIST } from '../../lib/dates.js';
-import { isAdminRole, roleLabel, ROLE_LABELS, ROLE_HINTS } from '../../lib/roles.js';
+import { isAdminRole, roleLabel, ROLE_LABELS, ROLE_HINTS, canSeeFullPan } from '../../lib/roles.js';
 
-const BLANK = { emp_code: '', full_name: '', email: '', mobile: '', dob: '', joining_date: todayIST(), aadhaar: '', pan: '', bank_account: '', ifsc: '', uan: '', esic_no: '', reports_to: '', address: '', department: '', designation: '', monthly_salary: '', opening_leave: 0, role: 'employee', active: true };
+const BLANK = { emp_code: '', full_name: '', email: '', mobile: '', dob: '', joining_date: todayIST(), aadhaar: '', pan: '', bank_account: '', ifsc: '', uan: '', esic_no: '', reports_to: '', address: '', department: '', designation: '', monthly_salary: '', opening_leave: 0, role: 'employee', active: true, payroll_access: false };
 
 function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) {
   const toast = useToast();
@@ -29,9 +29,20 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) 
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? e.target.value : e }));
   const depts = [...new Set(existing.map((e) => e.department).filter(Boolean))];
 
+  // PAN arrives masked (ABC****34F). HR Admin and Payroll can fetch the full one (logged);
+  // typing a new PAN replaces it, leaving the masked value keeps the stored one.
+  const [panBusy, setPanBusy] = useState(false);
+  const showFullPan = async () => {
+    setPanBusy(true);
+    try { const v = await api.revealPan(f.id); if (v) setF((x) => ({ ...x, pan: v })); }
+    catch (x) { toast.error('Couldn’t show the full PAN', { detail: friendlyError(x) }); } finally { setPanBusy(false); }
+  };
+  const panMasked = isMaskedPan(f.pan);
+
   const submit = async (e) => {
     e.preventDefault();
     const v = validateEmployee(f);
+    if (panMasked && f.pan !== initial.pan) v.pan = 'Type the full PAN, or leave it as it was.';
     if (existing.some((x) => x.id !== f.id && x.emp_code.toLowerCase() === f.emp_code.trim().toLowerCase())) v.emp_code = 'Another employee already has this ID.';
     if (existing.some((x) => x.id !== f.id && x.email.toLowerCase() === f.email.trim().toLowerCase())) v.email = 'Another employee already uses this email.';
     setErr(v);
@@ -58,7 +69,8 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) 
         <TextInput label="Joining date" name="joining_date" type="date" value={f.joining_date || ''} onChange={set('joining_date')} error={err.joining_date} />
         <TextInput label="Monthly salary (₹)" name="monthly_salary" type="number" inputMode="decimal" min="0" value={f.monthly_salary} onChange={set('monthly_salary')} error={err.monthly_salary} />
         <TextInput label="Aadhaar" name="aadhaar" inputMode="numeric" maxLength={14} value={f.aadhaar || ''} onChange={(e) => set('aadhaar')(e.target.value.replace(/[^\d ]/g, ''))} error={err.aadhaar} placeholder="12 digits" />
-        <TextInput label="PAN" name="pan" maxLength={10} autoCapitalize="characters" value={f.pan || ''} onChange={(e) => set('pan')(e.target.value.toUpperCase())} error={err.pan} placeholder="ABCDE1234F" />
+        <TextInput label="PAN" name="pan" maxLength={10} autoCapitalize="characters" value={f.pan || ''} onChange={(e) => set('pan')(e.target.value.toUpperCase())} onFocus={(e) => panMasked && e.target.select()} error={err.pan} placeholder="ABCDE1234F"
+          hint={panMasked ? (canSeeFullPan(me) ? <>Shown masked. <button type="button" className="underline font-medium" onClick={showFullPan} disabled={panBusy}>{panBusy ? 'Loading…' : 'View full PAN'}</button> (logged). Type a new PAN to replace it.</> : 'Shown masked. Type a new PAN to replace it.') : undefined} />
         <TextInput label="Bank account number" name="bank_account" inputMode="numeric" maxLength={18} value={f.bank_account || ''} onChange={(e) => set('bank_account')(e.target.value.replace(/\D/g, ''))} error={err.bank_account} />
         <TextInput label="IFSC" name="ifsc" maxLength={11} autoCapitalize="characters" value={f.ifsc || ''} onChange={(e) => set('ifsc')(e.target.value.toUpperCase())} error={err.ifsc} placeholder="HDFC0001234" />
         <TextInput label="UAN (PF)" name="uan" inputMode="numeric" maxLength={12} value={f.uan || ''} onChange={(e) => set('uan')(e.target.value.replace(/\D/g, ''))} error={err.uan} placeholder="12 digits" />
@@ -78,6 +90,13 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) 
         <Select label="Role" name="role" value={f.role} onChange={set('role')} disabled={!isAdminRole(me?.role)} hint={isAdminRole(me?.role) ? ROLE_HINTS[f.role] : `${ROLE_HINTS[f.role] || ''} Only an admin can change roles.`}>
           {Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </Select>
+        {f.role === 'hr' && (
+          <div className="sm:col-span-2 rounded-2xl bg-surface-2 px-4 py-1">
+            {isAdminRole(me?.role)
+              ? <Toggle checked={!!f.payroll_access} onChange={set('payroll_access')} label="Payroll access" hint="Can view full PAN and use “Export unmasked for compliance” on Payroll. Every view and export is logged." />
+              : <p className="py-3 text-[15px]"><span className="font-medium">Payroll access: {f.payroll_access ? 'on' : 'off'}</span><span className="block text-[13px] text-muted">Full PAN and the compliance export. Only an admin can change this.</span></p>}
+          </div>
+        )}
         <div className="sm:col-span-2 rounded-2xl bg-surface-2 px-4 py-1">
           <Toggle checked={f.active} onChange={set('active')} label="Active" hint="Inactive employees can’t sign in and get no payslip." />
         </div>

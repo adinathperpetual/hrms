@@ -14,10 +14,11 @@ export function validateEmployee(e) {
   if (!e.full_name?.trim()) err.full_name = 'Enter the full name.';
   if (!isEmail(e.email)) err.email = 'Enter a valid work email — this is what they sign in with.';
   if (e.mobile && !isMobile(e.mobile)) err.mobile = 'Mobile must be 10 digits, without +91.';
-  if (e.aadhaar && !isAadhaar(e.aadhaar)) err.aadhaar = 'Aadhaar must be exactly 12 digits.';
+  // A masked Aadhaar or bank number (********1234) means "not changed".
+  if (e.aadhaar && !String(e.aadhaar).includes('*') && !isAadhaar(e.aadhaar)) err.aadhaar = 'Aadhaar must be exactly 12 digits.';
   // A masked PAN (ABC****34F) means "not changed"; anything else typed must be a full PAN.
   if (e.pan && !isMaskedPan(e.pan) && !isPAN(e.pan)) err.pan = 'PAN must look like ABCDE1234F (5 letters, 4 digits, 1 letter).';
-  if (e.bank_account && !/^\d{9,18}$/.test(String(e.bank_account).replace(/\s/g, ''))) err.bank_account = 'Bank account number must be 9 to 18 digits.';
+  if (e.bank_account && !String(e.bank_account).includes('*') && !/^\d{9,18}$/.test(String(e.bank_account).replace(/\s/g, ''))) err.bank_account = 'Bank account number must be 9 to 18 digits.';
   if (e.ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(String(e.ifsc).toUpperCase())) err.ifsc = 'IFSC must look like HDFC0001234 (11 characters).';
   if (e.uan && !/^\d{12}$/.test(e.uan)) err.uan = 'UAN must be 12 digits.';
   if (e.esic_no && !/^(\d{10}|\d{17})$/.test(e.esic_no)) err.esic_no = 'ESIC number must be 10 or 17 digits.';

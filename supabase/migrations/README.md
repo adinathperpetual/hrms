@@ -110,3 +110,9 @@ d36e780 and db0ade1 on main.
 - Tested: `npm run test:sql` (257 checks), undo then reapply, and a rolled-back test on live (the guessing attack stopped after 10 tries).
 - Live backup before the change: schema `backup_20261222_panlimit`. Applied to live on 22 Dec 2026.
 - Undo: run `2026-12-22_pan_lookup_limit_UNDO.sql`.
+
+### 22 Dec 2026: security fix 4, Aadhaar and bank masked for General HR
+- `2026-12-22_kyc_masking.sql`: full Aadhaar and bank account only for the person, HR Admin and Payroll; General HR sees ********1234 / ******9012. App: a masked value sent back means "not changed" (src/data/api.js, src/lib/validate.js).
+- Tested: `npm run test:sql` (267 checks), `npm run test:calc`, build, undo then reapply, and a rolled-back test on live (7/7).
+- Live backup before the change: schema `backup_20261222_kycmask`. Applied to live on 22 Dec 2026, after the app change was deployed.
+- Undo: run `2026-12-22_kyc_masking_UNDO.sql` (the app change can stay).

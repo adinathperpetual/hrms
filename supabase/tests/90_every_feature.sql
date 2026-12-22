@@ -214,7 +214,7 @@ select pg_temp.t('mgr', 'KYC: manager cannot read it', $q$ select public.employe
 select pg_temp.t('sa', 'KYC: Settings admin cannot read it', $q$ select public.employee_kyc('{{e1_id}}')::text $q$, 'error:Only the employee or HR');
 select pg_temp.t('anon', 'KYC: signed out cannot read it', $q$ select public.employee_kyc('{{e1_id}}')::text $q$, 'error');
 select pg_temp.t('hr', 'KYC: HR reads one person (PAN masked)', $q$ select public.employee_kyc('{{e1_id}}') ->> 'pan' = 'ABC****34F' $q$);
-select pg_temp.t('hr', 'KYC: HR list for payroll and Employees (PAN masked)', $q$ select count(*) = 1 and bool_and(bank_account = '123456789012') and bool_and(pan = 'ABC****34F') from public.company_kyc() $q$);
+select pg_temp.t('hr', 'KYC: HR list for payroll and Employees (PAN and bank masked for General HR)', $q$ select count(*) = 1 and bool_and(bank_account = '******9012') and bool_and(pan = 'ABC****34F') from public.company_kyc() $q$);
 select pg_temp.t('e1', 'KYC: staff gets an empty HR list', $q$ select count(*) = 0 from public.company_kyc() $q$);
 select pg_temp.t('mgr', 'KYC: manager gets an empty HR list', $q$ select count(*) = 0 from public.company_kyc() $q$);
 select pg_temp.t('db', 'KYC: find someone in another company', $q$ select coalesce((select id::text from public.employees where company_id <> '{{co}}' limit 1), 'none') $q$, 'ok', 'other_emp');
@@ -223,7 +223,7 @@ select pg_temp.t('hr', 'KYC: HR cannot read another company''s staff', $q$
   case when (select v from t_var where k = 'other_emp') = 'none' then 'ok' else 'error:Only the employee or HR' end);
 select pg_temp.t('admin', 'KYC: editing other fields keeps the numbers', $q$
   with x as (update public.employees set department = 'Finance' where email = 'staff1@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
-select pg_temp.t('hr', 'KYC: numbers still there after the edit', $q$ select public.employee_kyc('{{e1_id}}') ->> 'aadhaar' = '123412341234' $q$);
+select pg_temp.t('admin', 'KYC: numbers still there after the edit', $q$ select public.employee_kyc('{{e1_id}}') ->> 'aadhaar' = '123412341234' $q$);
 select pg_temp.t('admin', 'KYC: a wrong PAN is refused', $q$ with x as (update public.employees set pan = 'ABC12' where email = 'staff1@demo-hrms.test' returning 1) select count(*)::text from x $q$, 'error:PAN must');
 select pg_temp.t('admin', 'KYC: clear IFSC with an empty box', $q$ with x as (update public.employees set ifsc = '' where email = 'staff1@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
 select pg_temp.t('hr', 'KYC: IFSC cleared, the rest kept', $q$ select (public.employee_kyc('{{e1_id}}') ->> 'ifsc') is null and (public.employee_kyc('{{e1_id}}') ->> 'pan') = 'ABC****34F' $q$);
@@ -474,6 +474,20 @@ select pg_temp.t('admin', 'pan-limit: another person still has their own 10', $q
 select pg_temp.t('admin', 'pan-limit: admin sees the look-ups in the audit log', $q$ select count(*) >= 10 from public.audit_logs where action = 'pan.lookup' and actor_id = '{{hr}}' $q$);
 select pg_temp.t('e2', 'pan-limit: staff still cannot check someone else', $q$ select public.pan_matches('{{e1_id}}', 'ABCDE1234F')::text $q$, 'error:Only the employee or HR');
 select pg_temp.t('hr', 'pan-limit: General HR cannot call the limit helper directly', $q$ select public.pan_lookup_allowed(null)::text $q$, 'error:permission denied');
+
+-- ============================================================== security fix 4 (22 Dec): Aadhaar and bank masked for General HR
+select pg_temp.t('hr', 'kyc-mask: General HR sees Aadhaar and bank masked, IFSC in full', $q$
+  select k ->> 'aadhaar' = '********1234' and k ->> 'bank_account' = '******9012' and k ->> 'ifsc' = 'HDFC0001234' from (select public.employee_kyc('{{e1_id}}') k) x $q$);
+select pg_temp.t('hr', 'kyc-mask: General HR list is masked too', $q$ select bool_and(aadhaar = '********1234' and bank_account = '******9012') from public.company_kyc() where employee_id = '{{e1_id}}' $q$);
+select pg_temp.t('admin', 'kyc-mask: HR Admin sees full numbers', $q$ select k ->> 'aadhaar' = '123412341234' and k ->> 'bank_account' = '123456789012' from (select public.employee_kyc('{{e1_id}}') k) x $q$);
+select pg_temp.t('admin', 'kyc-mask: HR Admin list in full', $q$ select bool_and(aadhaar = '123412341234' and bank_account = '123456789012') from public.company_kyc() where employee_id = '{{e1_id}}' $q$);
+select pg_temp.t('e1', 'kyc-mask: staff sees own numbers in full', $q$ select k ->> 'aadhaar' = '123412341234' and k ->> 'bank_account' = '123456789012' from (select public.employee_kyc('{{e1_id}}') k) x $q$);
+select pg_temp.t('hr', 'kyc-mask: General HR saves the form (masked = keep) and nothing is lost', $q$
+  with x as (update public.employees set designation = 'Lead', aadhaar = null, bank_account = null where id = '{{e1_id}}' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('admin', 'kyc-mask: numbers unchanged after that save', $q$ select k ->> 'aadhaar' = '123412341234' and k ->> 'bank_account' = '123456789012' from (select public.employee_kyc('{{e1_id}}') k) x $q$);
+select pg_temp.t('admin', 'kyc-mask: admin gives HR payroll access again', $q$ with x as (update public.employees set payroll_access = true where email = 'hr@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'kyc-mask: Payroll sees full numbers', $q$ select k ->> 'aadhaar' = '123412341234' from (select public.employee_kyc('{{e1_id}}') k) x $q$);
+select pg_temp.t('admin', 'kyc-mask: and takes it away', $q$ with x as (update public.employees set payroll_access = false where email = 'hr@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
 
 -- ============================================================== owner screens
 select pg_temp.t('owner', 'owner: list companies', $q$ select count(*) >= 1 from public.list_companies() where id = '{{co}}' $q$);

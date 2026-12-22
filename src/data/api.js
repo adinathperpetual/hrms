@@ -213,8 +213,9 @@ function liveApi() {
       // PAN comes back masked (ABC****34F); sending it back unchanged means "keep the stored PAN" (null).
       row.pan = !row.pan ? '' : row.pan.includes('*') ? null : row.pan.toUpperCase();
       row.payroll_access = !!row.payroll_access;
-      row.aadhaar = row.aadhaar ? String(row.aadhaar).replace(/\s/g, '') : '';
-      row.bank_account = row.bank_account ? String(row.bank_account).replace(/\s/g, '') : '';
+      // Aadhaar and bank account come back masked (********1234) for General HR; sent back unchanged = keep (null).
+      row.aadhaar = !row.aadhaar ? '' : String(row.aadhaar).includes('*') ? null : String(row.aadhaar).replace(/\s/g, '');
+      row.bank_account = !row.bank_account ? '' : String(row.bank_account).includes('*') ? null : String(row.bank_account).replace(/\s/g, '');
       row.ifsc = row.ifsc ? row.ifsc.toUpperCase() : '';
       row.email = row.email.trim().toLowerCase();
       const saved = unwrap(e.id ? await sb.from('employees').update(row).eq('id', e.id).select().single() : await sb.from('employees').insert(row).select().single());

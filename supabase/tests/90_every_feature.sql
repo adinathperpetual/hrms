@@ -463,6 +463,18 @@ select pg_temp.t('admin', 'hr-edit: admin can change HR''s salary', $q$ with x a
 select pg_temp.t('admin', 'hr-edit: admin can change own salary', $q$ with x as (update public.employees set monthly_salary = 80000 where email = 'admin@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
 select pg_temp.t('admin', 'hr-edit: admin can change a Payroll person''s email', $q$ with x as (update public.employees set email = 'payroll2@demo-hrms.test' where email = 'payroll@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
 
+-- ============================================================== security fix 3 (22 Dec): PAN look-up limit
+select pg_temp.t('db', 'pan-limit: earlier look-ups were logged', $q$ select count(*) >= 3 from public.audit_logs where action = 'pan.lookup' and company_id = '{{co}}' $q$);
+select pg_temp.t('db', 'pan-limit: start General HR with a clean hour', $q$ with d as (delete from public.audit_logs where action = 'pan.lookup' and actor_id = '{{hr}}' returning 1) select count(*)::text from d $q$);
+select pg_temp.t('hr', 'pan-limit: 10 look-ups in an hour are allowed', $q$
+  select count(*) = 10 from generate_series(1, 10) g cross join lateral (select public.pan_matches('{{e1_id}}', 'ABCDE' || lpad(g::text, 4, '0') || 'F') m) x $q$);
+select pg_temp.t('hr', 'pan-limit: the 11th is refused', $q$ select public.pan_matches('{{e1_id}}', 'ABCDE1234F')::text $q$, 'error:Too many PAN look-ups');
+select pg_temp.t('hr', 'pan-limit: find_employee_by_pan shares the limit', $q$ select count(*)::text from public.find_employee_by_pan('ABCDE1234F') $q$, 'error:Too many PAN look-ups');
+select pg_temp.t('admin', 'pan-limit: another person still has their own 10', $q$ select public.pan_matches('{{e1_id}}', 'ABCDE1234F') $q$);
+select pg_temp.t('admin', 'pan-limit: admin sees the look-ups in the audit log', $q$ select count(*) >= 10 from public.audit_logs where action = 'pan.lookup' and actor_id = '{{hr}}' $q$);
+select pg_temp.t('e2', 'pan-limit: staff still cannot check someone else', $q$ select public.pan_matches('{{e1_id}}', 'ABCDE1234F')::text $q$, 'error:Only the employee or HR');
+select pg_temp.t('hr', 'pan-limit: General HR cannot call the limit helper directly', $q$ select public.pan_lookup_allowed(null)::text $q$, 'error:permission denied');
+
 -- ============================================================== owner screens
 select pg_temp.t('owner', 'owner: list companies', $q$ select count(*) >= 1 from public.list_companies() where id = '{{co}}' $q$);
 select pg_temp.t('owner', 'owner: change company features', $q$ select (public.update_company('{{co}}', 'Demo Test Company', 'active', '{{pkg}}', '{"birthdays": false}'::jsonb, 100, false)).id::text $q$);

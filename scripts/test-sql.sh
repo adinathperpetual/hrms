@@ -18,7 +18,7 @@ $PSQL -d "$DB" -f supabase/schema.sql
 echo "schema applied twice (re-run safe)"
 $PSQL -d "$DB" -f supabase/tests/10_tests.sql
 # The changes made since the base schema, oldest first (same list as supabase/migrations/README.md).
-for m in security_fixes roles multi_company packages product_name attendance_rules kyc_audit billing tenant_login signoff_own_login alerts_request_log web_push forgot_punch_out compliance app_push settings_admin hidden_staff hidden_privacy fix_skip_hidden_log kyc_encryption pan_masking hidden_guard hr_edit_guard; do
+for m in security_fixes roles multi_company packages product_name attendance_rules kyc_audit billing tenant_login signoff_own_login alerts_request_log web_push forgot_punch_out compliance app_push settings_admin hidden_staff hidden_privacy fix_skip_hidden_log kyc_encryption pan_masking hidden_guard hr_edit_guard pan_lookup_limit; do
   f="supabase/migrations/"*"_${m}.sql"
   f=$(ls $f)
   # pg_cron (scheduled jobs) only exists on Supabase, so its lines are skipped here.

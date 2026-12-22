@@ -104,3 +104,9 @@ d36e780 and db0ade1 on main.
 - Tested: `npm run test:sql` (248 checks), undo then reapply, and a rolled-back test on live (11/11).
 - Adds one new function and trigger only, so no backup was needed. Applied to live on 22 Dec 2026.
 - Undo: run `2026-12-22_hr_edit_guard_UNDO.sql`.
+
+### 22 Dec 2026: security fix 3, PAN look-up limit
+- `2026-12-22_pan_lookup_limit.sql`: every find_employee_by_pan / pan_matches call is logged as pan.lookup, and one person gets at most 10 an hour (so a full PAN can't be guessed from the masked one).
+- Tested: `npm run test:sql` (257 checks), undo then reapply, and a rolled-back test on live (the guessing attack stopped after 10 tries).
+- Live backup before the change: schema `backup_20261222_panlimit`. Applied to live on 22 Dec 2026.
+- Undo: run `2026-12-22_pan_lookup_limit_UNDO.sql`.

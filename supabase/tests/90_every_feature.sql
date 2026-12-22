@@ -594,6 +594,7 @@ select pg_temp.t('db', 'SQL support: refused scripts saved as not accepted, neve
   select count(*) = 9 and bool_and(status = 'invalid') from support_admin.change_requests where requested_by = 'sql_demosupport' $q$);
 
 -- a script that is accepted, approved and undone
+select pg_temp.t('db', 'SQL support: start from a known job title', $q$ with x as (update public.employees set designation = 'Analyst' where email = 'staff1@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
 select pg_temp.t('support', 'SQL support: send an update (tried and rolled back)', $q$
   select (support.submit_change('update public.employees set designation = ''Senior Analyst'' where email = ''staff1@demo-hrms.test''',
                                 'Promotion letter dated today') ->> 'id') $q$, 'ok', 'chg1');
@@ -606,6 +607,17 @@ select pg_temp.t('support', 'SQL support: sees own request and its status', $q$ 
 select pg_temp.t('hr', 'SQL support: General HR cannot see the requests', $q$ select public.support_change_list()::text $q$, 'error');
 select pg_temp.t('mgr', 'SQL support: manager cannot approve', $q$ select public.support_change_decide({{chg1}}, true, null)::text $q$, 'error:Only an HR Admin');
 select pg_temp.t('admin', 'SQL support: an admin of another company cannot approve', $q$ select public.support_change_decide({{chg1}}, true, null)::text $q$, 'error:main company');
+select pg_temp.t('db', 'SQL support: an HR Admin of the main company', $q$
+  with e as (insert into public.employees (emp_code, full_name, email, joining_date, role, company_id)
+             select 'DMA1', 'Mia Main Admin', 'mainadmin@demo-hrms.test', '2026-01-01', 'admin', id from public.companies where is_default returning 1),
+       u as (select 1)
+  select count(*) = 1 from e $q$);
+select pg_temp.t('db', 'SQL support: main HR Admin login', $q$
+  with u as (insert into auth.users (id, email) values ('d0000000-0000-4000-8000-0000000000c1', 'mainadmin@demo-hrms.test') returning id) select id::text from u $q$, 'ok', 'mainadm');
+select pg_temp.t('db', 'SQL support: preview names the company it touches', $q$ select preview -> 'companies' = '["Demo Test Company"]'::jsonb from support_admin.change_requests where id = {{chg1}} $q$);
+select pg_temp.t('mainadm', 'SQL support: main HR Admin cannot approve another company''s change', $q$ select public.support_change_decide({{chg1}}, true, null)::text $q$, 'error:only the HRMS owner');
+select pg_temp.t('db', 'SQL support: so it still waits, nothing changed', $q$
+  select r.status = 'pending' and e.designation = 'Analyst' from support_admin.change_requests r, public.employees e where r.id = {{chg1}} and e.email = 'staff1@demo-hrms.test' $q$);
 select pg_temp.t('owner', 'SQL support: owner lists the request', $q$ select count(*) = 1 from json_array_elements(public.support_change_list()) x where (x ->> 'id')::bigint = {{chg1}} and x ->> 'status' = 'pending' $q$);
 select pg_temp.t('owner', 'SQL support: owner approves, it runs', $q$ select public.support_change_decide({{chg1}}, true, 'OK') ->> 'status' = 'applied' $q$);
 select pg_temp.t('db', 'SQL support: the change is made', $q$ select designation = 'Senior Analyst' from public.employees where email = 'staff1@demo-hrms.test' $q$);
@@ -665,6 +677,12 @@ select pg_temp.t('owner', 'SQL support: altered runner refuses to run', $q$ sele
 select pg_temp.t('db', 'SQL support: put the runner back', $q$ select pg_temp.alter_runner(false) $q$);
 select pg_temp.t('db', 'SQL support: failed one changed nothing', $q$
   select e.mobile is distinct from '7777777777' and r.status = 'failed' from public.employees e, support_admin.change_requests r where e.email = 'staff4@demo-hrms.test' and r.id = {{chg8}} $q$);
+select pg_temp.t('support', 'SQL support: send a change for the main company only', $q$
+  select (support.submit_change('insert into public.holidays (date, name, company_id) select date ''2031-03-03'', ''Main SQL holiday'', id from public.companies where is_default',
+                                'Holiday for the main company') ->> 'id') $q$, 'ok', 'chg9');
+select pg_temp.t('mainadm', 'SQL support: main HR Admin approves own company''s change', $q$ select public.support_change_decide({{chg9}}, true, null) ->> 'status' = 'applied' $q$);
+select pg_temp.t('mainadm', 'SQL support: and can undo it', $q$ select public.support_change_undo({{chg9}}) ->> 'rows_put_back' = '1' $q$);
+select pg_temp.t('db', 'SQL support: main company holiday gone again', $q$ select count(*) = 0 from public.holidays where name = 'Main SQL holiday' $q$);
 select pg_temp.t('db', 'SQL support: switch the login off', $q$ select support_admin.remove_login('demosupport') like 'Login sql_demosupport switched off%' $q$);
 select pg_temp.t('db', 'SQL support: login can no longer sign in', $q$ select not rolcanlogin from pg_roles where rolname = 'sql_demosupport' $q$);
 

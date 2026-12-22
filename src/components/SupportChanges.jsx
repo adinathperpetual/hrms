@@ -8,6 +8,7 @@ import { api, friendlyError } from '../data/api.js';
 
 // Data changes sent by the SQL support person (a database login, not an app login).
 // Nothing in a script runs until an HR Admin of the main company (or the HRMS owner) approves it here.
+// A change that touches another company's rows: only the HRMS owner.
 // Each change keeps every row before and after, so an applied change can be undone.
 const STATUS = {
   pending: ['Waiting for you', 'bg-cobalt/10 text-cobalt'],
@@ -66,6 +67,7 @@ export default function SupportChanges({ onCount }) {
                 </div>
                 <pre className="text-[12.5px] bg-surface-2 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-words">{r.sql_text}</pre>
                 {r.status === 'pending' && r.preview?.counts && <div className="text-[14px]"><span className="font-medium">It will change:</span> {counts(r.preview.counts)}</div>}
+                {r.status === 'pending' && (r.preview?.companies || []).length > 0 && <div className="text-[14px]"><span className="font-medium">Company:</span> {r.preview.companies.join(', ')}</div>}
                 {r.status === 'pending' && sample.length > 0 && (
                   <details className="text-[13px]">
                     <summary className="cursor-pointer text-cobalt">See the rows ({sample.length}{sample.length === 20 ? '+' : ''})</summary>

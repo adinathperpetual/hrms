@@ -14,6 +14,7 @@
 --     Only INSERT / UPDATE / DELETE statements are accepted. The script is tried once and rolled
 --     back straight away, so the approver sees how many rows it would change and a sample.
 --   * An HR Admin (role admin) of the main company, or the HRMS owner, approves or rejects it on the Approvals screen,
+--     (a change that touches another company's rows: only the HRMS owner)
 --     tab "Data changes". Nothing runs before that. The person who sent it can't approve it (a
 --     support login can never approve).
 --   * An approved script runs as hrms_sql_runner: it can change only HR tables, never logs, roles,
@@ -363,7 +364,7 @@ revoke all on function support_admin.change_sample(bigint, text) from public;
 -- Tries a just-sent request once and rolls it back, then marks it waiting for approval (or invalid).
 create or replace function support_admin.check_request(p_id bigint) returns json
 language plpgsql security definer set search_path = support_admin, public, extensions, pg_catalog as $$
-declare r support_admin.change_requests; v_problem text; v_counts jsonb; v_sample jsonb; v_err text;
+declare r support_admin.change_requests; v_problem text; v_counts jsonb; v_sample jsonb; v_companies jsonb; v_err text;
 begin
   select * into r from support_admin.change_requests where id = p_id for update;
   if not found or r.status <> 'checking' then
@@ -374,6 +375,11 @@ begin
     begin
       v_counts := support_admin.run_script(p_id, 'check');
       v_sample := support_admin.change_sample(p_id, 'check');
+      select coalesce(jsonb_agg(distinct coalesce(c.name, v.cid)), '[]'::jsonb) into v_companies
+        from support_admin.change_rows cr
+        cross join lateral (values (cr.old_row ->> 'company_id'), (cr.new_row ->> 'company_id')) v(cid)
+        left join public.companies c on c.id::text = v.cid
+       where cr.request_id = p_id and cr.phase = 'check' and v.cid is not null;
       raise exception using errcode = 'P0901', message = 'trial done, rolled back';
     exception
       when sqlstate 'P0901' then null;             -- the trial is undone here
@@ -388,7 +394,7 @@ begin
   update support_admin.change_requests
      set sql_hash = encode(digest(sql_text, 'sha256'), 'hex'),
          status = case when v_err is null then 'pending' else 'invalid' end,
-         preview = case when v_err is null then jsonb_build_object('counts', v_counts, 'sample', v_sample) end,
+         preview = case when v_err is null then jsonb_build_object('counts', v_counts, 'sample', v_sample, 'companies', v_companies) end,
          check_error = v_err
    where id = p_id;
   return json_build_object('id', p_id, 'status', case when v_err is null then 'waiting for HR Admin approval' else 'not accepted' end,
@@ -423,7 +429,8 @@ grant select on support.change_requests to hrms_sql_support;
 
 -- ---------------------------------------------------------------- 6. HR Admin, in the app
 -- Who may decide: an active HR Admin (role admin) of the main (default) company, or the HRMS owner,
--- signed in to the app. A SQL support login never can.
+-- signed in to the app. A SQL support login never can. A change that touches any other company's
+-- rows can only be approved or undone by the HRMS owner (see own_company_only).
 create or replace function support_admin.approver() returns jsonb
 language plpgsql stable security definer set search_path = public, pg_catalog as $$
 declare e record;
@@ -433,14 +440,31 @@ begin
   end if;
   select emp.id, emp.full_name, emp.company_id into e from public.employees emp join public.companies c on c.id = emp.company_id
    where emp.user_id = auth.uid() and emp.active and emp.role = 'admin' and c.is_default limit 1;
-  if found then return jsonb_build_object('id', e.id, 'name', e.full_name, 'company_id', e.company_id); end if;
   if public.is_platform_admin() then
-    return jsonb_build_object('id', auth.uid(), 'name', coalesce((select u.email from auth.users u where u.id = auth.uid()), 'HRMS owner'),
-                              'company_id', (select c.id from public.companies c where c.is_default limit 1));
+    return jsonb_build_object('id', coalesce(e.id, auth.uid()), 'owner', true,
+                              'name', coalesce(e.full_name, (select u.email from auth.users u where u.id = auth.uid()), 'HRMS owner'),
+                              'company_id', coalesce(e.company_id, (select c.id from public.companies c where c.is_default limit 1)));
   end if;
+  if e.id is not null then return jsonb_build_object('id', e.id, 'name', e.full_name, 'company_id', e.company_id, 'owner', false); end if;
   raise exception 'Only an HR Admin of the main company (or the HRMS owner) can decide data changes.';
 end $$;
 revoke all on function support_admin.approver() from public;
+
+-- Refuses (and so rolls back) when a non-owner approver's change touched a row of another company.
+create or replace function support_admin.own_company_only(p_id bigint, p_phase text, p_approver jsonb) returns void
+language plpgsql security definer set search_path = support_admin, pg_catalog as $$
+begin
+  if coalesce((p_approver ->> 'owner')::boolean, false) then return; end if;
+  if exists (select 1 from support_admin.change_rows
+              where request_id = p_id and phase = p_phase
+                and ((old_row is not null and old_row ->> 'company_id' is distinct from p_approver ->> 'company_id')
+                  or (new_row is not null and new_row ->> 'company_id' is distinct from p_approver ->> 'company_id'))) then
+    raise exception using errcode = 'P0902',
+      message = 'This change touches another company''s data, so only the HRMS owner can approve or undo it. Nothing was changed.';
+  end if;
+end $$;
+revoke all on function support_admin.own_company_only(bigint, text, jsonb) from public;
+
 
 create or replace function public.support_change_list(p_limit int default 100) returns json
 language plpgsql security definer set search_path = public, support_admin, pg_catalog as $$
@@ -477,7 +501,10 @@ begin
     if v_err is null then
       begin
         v_counts := support_admin.run_script(p_id, 'apply');
-      exception when others then v_err := sqlerrm;   -- nothing from the script is kept
+        perform support_admin.own_company_only(p_id, 'apply', e);
+      exception
+        when sqlstate 'P0902' then raise;              -- stays waiting, for the HRMS owner
+        when others then v_err := sqlerrm;             -- nothing from the script is kept
       end;
     end if;
     v_status := case when v_err is null then 'applied' else 'failed' end;
@@ -548,6 +575,7 @@ begin
   end loop;
   perform set_config('hrms_support.applying', '', true);
   delete from support_admin.apply_context where txid = txid_current();
+  perform support_admin.own_company_only(p_id, 'undo', e);
   update support_admin.change_requests set status = 'undone', undone_by = (e->>'id')::uuid, undone_by_name = e->>'name', undone_at = now()
    where id = p_id;
   insert into public.audit_logs (company_id, actor_id, action, target_table, target_id, new_val)

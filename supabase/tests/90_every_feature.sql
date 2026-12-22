@@ -431,6 +431,20 @@ select pg_temp.t('hid', 'hidden person: sees own record', $q$ select count(*) = 
 select pg_temp.t('hid', 'hidden person: punches in late, nothing logged', $q$ select public.punch(18.5204, 73.8567, 10, 'Testing', null, null) ->> 'action' = 'in' $q$);
 select pg_temp.t('db', 'hidden person''s punch is not in the request log', $q$ select count(*) = 0 from public.request_log r join public.employees e on e.id = r.employee_id where e.email = 'hidden@demo-hrms.test' $q$);
 
+-- ============================================================== security fix 1 (22 Dec): hiding and PAN logs
+select pg_temp.t('hr', 'hide: HR cannot hide their own record', $q$ with x as (update public.employees set hidden = true where email = 'hr@demo-hrms.test' returning 1) select count(*)::text from x $q$, 'error:Hidden logins');
+select pg_temp.t('admin', 'hide: admin cannot hide their own record', $q$ with x as (update public.employees set hidden = true where email = 'admin@demo-hrms.test' returning 1) select count(*)::text from x $q$, 'error:Hidden logins');
+select pg_temp.t('admin', 'hide: admin cannot add a hidden person', $q$ with x as (insert into public.employees (emp_code, full_name, email, joining_date, role, hidden) values ('D099', 'Sneaky', 'sneaky@demo-hrms.test', '2026-01-01', 'employee', true) returning 1) select count(*)::text from x $q$, 'error:Hidden logins');
+select pg_temp.t('hid', 'hide: hidden person cannot unhide themselves', $q$ with x as (update public.employees set hidden = false where email = 'hidden@demo-hrms.test' returning 1) select count(*)::text from x $q$, 'error:Hidden logins');
+select pg_temp.t('admin', 'hide: other edits to a record still work', $q$ with x as (update public.employees set designation = 'Senior Analyst' where email = 'staff1@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hid', 'hide: hidden admin views a full PAN', $q$ select public.reveal_pan('{{e1_id}}') = 'ABCDE1234F' $q$);
+select pg_temp.t('db', 'hide: that PAN view is logged', $q$ select count(*) = 1 from public.audit_logs where action = 'pan.view' and actor_id = '{{hid}}' $q$);
+select pg_temp.t('db', 'hide: run the clean-up job', $q$ select public.purge_hidden_logs()::text $q$);
+select pg_temp.t('db', 'hide: the clean-up job keeps it', $q$ select count(*) = 1 from public.audit_logs where action = 'pan.view' and actor_id = '{{hid}}' $q$);
+select pg_temp.t('admin', 'hide: company admin does not see the hidden person''s log row', $q$ select count(*) = 0 from public.audit_logs where actor_id = '{{hid}}' $q$);
+select pg_temp.t('owner', 'hide: HRMS owner sees it', $q$ select count(*) = 1 from public.audit_logs where actor_id = '{{hid}}' and action = 'pan.view' $q$);
+select pg_temp.t('admin', 'hide: admin still sees the other PAN log rows', $q$ select count(*) >= 1 from public.audit_logs where action = 'pan.view' and actor_id <> '{{hid}}' $q$);
+
 -- ============================================================== owner screens
 select pg_temp.t('owner', 'owner: list companies', $q$ select count(*) >= 1 from public.list_companies() where id = '{{co}}' $q$);
 select pg_temp.t('owner', 'owner: change company features', $q$ select (public.update_company('{{co}}', 'Demo Test Company', 'active', '{{pkg}}', '{"birthdays": false}'::jsonb, 100, false)).id::text $q$);

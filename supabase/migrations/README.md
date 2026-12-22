@@ -92,3 +92,9 @@ d36e780 and db0ade1 on main.
 - Order: apply the database change first, then deploy the app (the app sends `payroll_access`).
 - Tests: `supabase/tests/90_every_feature.sql` (PAN, email log and activity log sections), `npm run test:calc`.
 - Undo: run `2026-12-21_pan_masking_UNDO.sql`, then revert the app commit.
+
+### 22 Dec 2026: security fix 1, hidden logins and PAN logs
+- `2026-12-22_hidden_guard.sql`: nobody signed in to the app can hide or unhide a login (only the database can); full-PAN views and exports are always logged, also for a hidden login (company HR doesn't see those rows, the owner does).
+- Tested: `npm run test:sql` (234 checks), undo then reapply, and a rolled-back test on live.
+- Live backup before the change: schema `backup_20261222_hidden`. Applied to live on 22 Dec 2026.
+- Undo: run `2026-12-22_hidden_guard_UNDO.sql`.

@@ -116,3 +116,10 @@ d36e780 and db0ade1 on main.
 - Tested: `npm run test:sql` (267 checks), `npm run test:calc`, build, undo then reapply, and a rolled-back test on live (7/7).
 - Live backup before the change: schema `backup_20261222_kycmask`. Applied to live on 22 Dec 2026, after the app change was deployed.
 - Undo: run `2026-12-22_kyc_masking_UNDO.sql` (the app change can stay).
+
+### 22 Dec 2026: security fix 6, tidy-ups
+- `2026-12-22_security_tidy.sql`: helper functions no longer callable from the app or signed out (trigger helpers, company lock / features / staff limit by id); push alerts only to Google, Mozilla, Microsoft and Apple push services; fixed search path on ip_in_office and saturday_kind; app logins lose TRUNCATE, TRIGGER and REFERENCES; uploads limited to 20 MB.
+- Tested: `npm run test:sql` (274 checks), undo then reapply, and a rolled-back test on live (12/12). Supabase now lists 3 actions open without sign-in (all sign-in page branding, on purpose) instead of 6.
+- Live backup before the change: schema `backup_20261222_tidy`. Applied to live on 22 Dec 2026.
+- Undo: run `2026-12-22_security_tidy_UNDO.sql`.
+- Left as is on purpose: company_for_email still tells the sign-in page which company an email belongs to (the app needs it for company branding).

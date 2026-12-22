@@ -414,11 +414,11 @@ select pg_temp.t('hr', 'HR: compliance item for an employee', $q$
 select pg_temp.t('hr', 'HR: update a compliance item', $q$ with x as (update public.compliance_records set status = 'done' where item_key = 'pf_enrol' returning 1) select count(*) = 1 from x $q$);
 
 -- ============================================================== alerts on devices
-select pg_temp.t('e1', 'staff: turn on alerts on this device', $q$ select public.save_push_subscription('https://push.example.test/demo1', 'k', 'a', 'test')::text $q$);
+select pg_temp.t('e1', 'staff: turn on alerts on this device', $q$ select public.save_push_subscription('https://updates.push.services.mozilla.com/wpush/v2/demo1', 'k', 'a', 'test')::text $q$);
 select pg_temp.t('e1', 'staff: Android app alert token', $q$ select public.save_app_push_token('demo-token-' || repeat('x', 140), 'test phone')::text $q$);
 select pg_temp.t('e1', 'staff: push key readable', $q$ select coalesce(public.push_public_key(), 'none') $q$);
 select pg_temp.t('e1', 'staff: send a test alert', $q$ select public.send_test_push()::text $q$);
-select pg_temp.t('e1', 'staff: turn off alerts on this device', $q$ select public.delete_push_subscription('https://push.example.test/demo1')::text $q$);
+select pg_temp.t('e1', 'staff: turn off alerts on this device', $q$ select public.delete_push_subscription('https://updates.push.services.mozilla.com/wpush/v2/demo1')::text $q$);
 
 -- ============================================================== hidden person
 select pg_temp.t('db', 'make a hidden login in the demo company', $q$
@@ -488,6 +488,15 @@ select pg_temp.t('admin', 'kyc-mask: numbers unchanged after that save', $q$ sel
 select pg_temp.t('admin', 'kyc-mask: admin gives HR payroll access again', $q$ with x as (update public.employees set payroll_access = true where email = 'hr@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
 select pg_temp.t('hr', 'kyc-mask: Payroll sees full numbers', $q$ select k ->> 'aadhaar' = '123412341234' from (select public.employee_kyc('{{e1_id}}') k) x $q$);
 select pg_temp.t('admin', 'kyc-mask: and takes it away', $q$ with x as (update public.employees set payroll_access = false where email = 'hr@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+
+-- ============================================================== security fix 6 (22 Dec): tidy-ups
+select pg_temp.t('e1', 'tidy: alerts cannot go to any other web address', $q$ select public.save_push_subscription('https://attacker.example/hook', 'k', 'a', 'x')::text $q$, 'error:cannot use');
+select pg_temp.t('e1', 'tidy: Microsoft Edge push address accepted', $q$ select public.save_push_subscription('https://wns2-pn1p.notify.windows.com/w/?token=abc', 'k', 'a', 'Edge')::text $q$);
+select pg_temp.t('e1', 'tidy: and removed again', $q$ select public.delete_push_subscription('https://wns2-pn1p.notify.windows.com/w/?token=abc')::text $q$);
+select pg_temp.t('anon', 'tidy: company lock check not callable signed out', $q$ select public.company_locked('{{co}}')::text $q$, 'error:permission denied');
+select pg_temp.t('e1', 'tidy: another company''s features not readable', $q$ select public.company_features('{{co}}')::text $q$, 'error:permission denied');
+select pg_temp.t('e1', 'tidy: my_access still shows features', $q$ select (public.my_access() -> 'company' -> 'features') is not null $q$);
+select pg_temp.t('e1', 'tidy: feature checks still work', $q$ select public.has_feature('attendance', '{{co}}')::text $q$);
 
 -- ============================================================== owner screens
 select pg_temp.t('owner', 'owner: list companies', $q$ select count(*) >= 1 from public.list_companies() where id = '{{co}}' $q$);

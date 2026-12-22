@@ -56,10 +56,10 @@ select pg_temp.ok((select count(*) from net.calls) = 0, 'no device: nothing hand
 
 -- Ezra turns alerts on for his phone.
 select pg_temp.as_user('33333333-0000-0000-0000-0000000000a2');
-select public.save_push_subscription('https://push.example.test/abc', 'P256', 'AUTH', 'Chrome on Android') \g /dev/null
+select public.save_push_subscription('https://updates.push.services.mozilla.com/wpush/v2/abc', 'P256', 'AUTH', 'Chrome on Android') \g /dev/null
 select pg_temp.as_user(null);
-select pg_temp.ok((select employee_id from push_subscriptions where endpoint = 'https://push.example.test/abc') = '33333333-0000-0000-0000-0000000000e2', 'the device is saved for Ezra');
-select pg_temp.ok((select company_id from push_subscriptions where endpoint = 'https://push.example.test/abc') = '33333333-0000-0000-0000-000000000001', 'with his company');
+select pg_temp.ok((select employee_id from push_subscriptions where endpoint = 'https://updates.push.services.mozilla.com/wpush/v2/abc') = '33333333-0000-0000-0000-0000000000e2', 'the device is saved for Ezra');
+select pg_temp.ok((select company_id from push_subscriptions where endpoint = 'https://updates.push.services.mozilla.com/wpush/v2/abc') = '33333333-0000-0000-0000-000000000001', 'with his company');
 
 -- A new alert for Ezra is handed to the sender, with the password.
 insert into notifications (employee_id, title, body) values ('33333333-0000-0000-0000-0000000000e2', 'You missed your punch-out', 'test');
@@ -87,17 +87,17 @@ select pg_temp.ok((select count(*) from net.calls) = 2, 'and is handed to the se
 
 -- The same phone signed in as HR moves to HR; Ezra stops getting alerts on it.
 select pg_temp.as_user('33333333-0000-0000-0000-0000000000a1');
-select public.save_push_subscription('https://push.example.test/abc', 'P256', 'AUTH', 'Chrome on Android') \g /dev/null
+select public.save_push_subscription('https://updates.push.services.mozilla.com/wpush/v2/abc', 'P256', 'AUTH', 'Chrome on Android') \g /dev/null
 select pg_temp.as_user(null);
-select pg_temp.ok((select employee_id from push_subscriptions where endpoint = 'https://push.example.test/abc') = '33333333-0000-0000-0000-0000000000e1', 'a shared phone moves to whoever signed in');
+select pg_temp.ok((select employee_id from push_subscriptions where endpoint = 'https://updates.push.services.mozilla.com/wpush/v2/abc') = '33333333-0000-0000-0000-0000000000e1', 'a shared phone moves to whoever signed in');
 
 -- Ezra can't remove HR's device; HR can remove their own (as on sign-out).
 select pg_temp.as_user('33333333-0000-0000-0000-0000000000a2');
-select public.delete_push_subscription('https://push.example.test/abc') \g /dev/null
+select public.delete_push_subscription('https://updates.push.services.mozilla.com/wpush/v2/abc') \g /dev/null
 select pg_temp.as_user(null);
 select pg_temp.ok((select count(*) from push_subscriptions) = 1, 'someone else cannot remove the device');
 select pg_temp.as_user('33333333-0000-0000-0000-0000000000a1');
-select public.delete_push_subscription('https://push.example.test/abc') \g /dev/null
+select public.delete_push_subscription('https://updates.push.services.mozilla.com/wpush/v2/abc') \g /dev/null
 select pg_temp.as_user(null);
 select pg_temp.ok((select count(*) from push_subscriptions) = 0, 'signing out removes the device');
 

@@ -445,6 +445,24 @@ select pg_temp.t('admin', 'hide: company admin does not see the hidden person''s
 select pg_temp.t('owner', 'hide: HRMS owner sees it', $q$ select count(*) = 1 from public.audit_logs where actor_id = '{{hid}}' and action = 'pan.view' $q$);
 select pg_temp.t('admin', 'hide: admin still sees the other PAN log rows', $q$ select count(*) >= 1 from public.audit_logs where action = 'pan.view' and actor_id <> '{{hid}}' $q$);
 
+-- ============================================================== security fix 2 (22 Dec): HR edit limits
+select pg_temp.t('admin', 'hr-edit: admin adds a Payroll person', $q$
+  with x as (insert into public.employees (emp_code, full_name, email, joining_date, role, payroll_access, monthly_salary) values ('D011', 'Pia Payroll', 'payroll@demo-hrms.test', '2026-01-01', 'hr', true, 55000) returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('db', 'hr-edit: Payroll login made', $q$ with u as (insert into auth.users (id, email) values ('d0000000-0000-4000-8000-00000000000c', 'payroll@demo-hrms.test') returning 1) select count(*) = 1 from u $q$);
+insert into t_var values ('pay', 'd0000000-0000-4000-8000-00000000000c') on conflict do nothing;
+select pg_temp.t('hr', 'hr-edit: General HR cannot change a Payroll person''s login email', $q$ with x as (update public.employees set email = 'evil@demo-hrms.test' where email = 'payroll@demo-hrms.test' returning 1) select count(*)::text from x $q$, 'error:Only an admin can change the login email');
+select pg_temp.t('db', 'hr-edit: Payroll login still linked', $q$ select user_id = '{{pay}}' from public.employees where email = 'payroll@demo-hrms.test' $q$);
+select pg_temp.t('pay', 'hr-edit: Payroll cannot change another HR''s login email', $q$ with x as (update public.employees set email = 'evil2@demo-hrms.test' where email = 'hr@demo-hrms.test' returning 1) select count(*)::text from x $q$, 'error:Only an admin can change the login email');
+select pg_temp.t('hr', 'hr-edit: HR can still change a staff member''s email', $q$ with x as (update public.employees set email = 'staff5b@demo-hrms.test' where email = 'staff5@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'hr-edit: and put it back', $q$ with x as (update public.employees set email = 'staff5@demo-hrms.test' where email = 'staff5b@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'hr-edit: HR cannot change their own salary', $q$ with x as (update public.employees set monthly_salary = 999999 where email = 'hr@demo-hrms.test' returning 1) select count(*)::text from x $q$, 'error:own salary');
+select pg_temp.t('hr', 'hr-edit: HR cannot change their own opening leave', $q$ with x as (update public.employees set opening_leave = 99 where email = 'hr@demo-hrms.test' returning 1) select count(*)::text from x $q$, 'error:own salary');
+select pg_temp.t('hr', 'hr-edit: HR can edit own address and mobile', $q$ with x as (update public.employees set address = 'New address', mobile = '9876543210' where email = 'hr@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('hr', 'hr-edit: HR can still change a staff member''s salary', $q$ with x as (update public.employees set monthly_salary = 31000 where email = 'staff2@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('admin', 'hr-edit: admin can change HR''s salary', $q$ with x as (update public.employees set monthly_salary = 52000 where email = 'hr@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('admin', 'hr-edit: admin can change own salary', $q$ with x as (update public.employees set monthly_salary = 80000 where email = 'admin@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+select pg_temp.t('admin', 'hr-edit: admin can change a Payroll person''s email', $q$ with x as (update public.employees set email = 'payroll2@demo-hrms.test' where email = 'payroll@demo-hrms.test' returning 1) select count(*) = 1 from x $q$);
+
 -- ============================================================== owner screens
 select pg_temp.t('owner', 'owner: list companies', $q$ select count(*) >= 1 from public.list_companies() where id = '{{co}}' $q$);
 select pg_temp.t('owner', 'owner: change company features', $q$ select (public.update_company('{{co}}', 'Demo Test Company', 'active', '{{pkg}}', '{"birthdays": false}'::jsonb, 100, false)).id::text $q$);

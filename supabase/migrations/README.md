@@ -98,3 +98,9 @@ d36e780 and db0ade1 on main.
 - Tested: `npm run test:sql` (234 checks), undo then reapply, and a rolled-back test on live.
 - Live backup before the change: schema `backup_20261222_hidden`. Applied to live on 22 Dec 2026.
 - Undo: run `2026-12-22_hidden_guard_UNDO.sql`.
+
+### 22 Dec 2026: security fix 2, HR edit limits
+- `2026-12-22_hr_edit_guard.sql`: only an admin (or the owner) can change the login email of an HR, Payroll or Settings admin person; nobody but an admin can change their own salary or opening leave.
+- Tested: `npm run test:sql` (248 checks), undo then reapply, and a rolled-back test on live (11/11).
+- Adds one new function and trigger only, so no backup was needed. Applied to live on 22 Dec 2026.
+- Undo: run `2026-12-22_hr_edit_guard_UNDO.sql`.

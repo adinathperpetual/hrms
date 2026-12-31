@@ -163,17 +163,20 @@ export function parseAttendance(rows, employees) {
     if (!valid(date)) errors.push('Date is missing or not a real date.');
     if (!status && !tin) errors.push(raw ? `Status “${raw}” isn’t recognised.` : 'Give a Status or punch times.');
     if (tin && tout && tout <= tin) errors.push('Punch out is before punch in.');
+    // 08:41 is read as morning; a punch-out before noon is almost always 12-hour time.
+    if (tout && tout < '12:00' && !(tin && tin < tout)) errors.push(`Punch out ${tout} is in the morning. Use 24-hour time, e.g. ${String(Number(tout.slice(0, 2)) + 12).padStart(2, '0')}${tout.slice(2)} for ${Number(tout.slice(0, 2))}${tout.slice(2)} pm.`);
     const data = { emp_code: code, name: emp?.full_name, date, status: status || 'present', tin, tout, remarks };
     if (!errors.length) {
       const st = data.status;
       const ts = (t) => new Date(`${date}T${t}:00+05:30`).toISOString();
       if (/leave$/.test(st)) {
         data.leave = { employee_id: emp.id, from_date: date, to_date: date, half_day: st.startsWith('half'), paid: st.includes('paid_leave') && !st.includes('unpaid'), days: st.startsWith('half') ? 0.5 : 1, reason: remarks || 'Imported', status: 'approved' };
-        if (st.startsWith('half') && tin) data.attendance = { employee_id: emp.id, work_date: date, in_time: ts(tin), out_time: tout ? ts(tout) : null };
+        if (st.startsWith('half') && (tin || tout)) data.attendance = { employee_id: emp.id, work_date: date, in_time: tin ? ts(tin) : null, out_time: tout ? ts(tout) : null };
       } else if (tin) {
         data.attendance = { employee_id: emp.id, work_date: date, in_time: ts(tin), out_time: tout ? ts(tout) : null, override_status: st === 'present' || st === 'half_day' ? (status ? st : null) : st, override_reason: status ? `Imported${remarks ? ': ' + remarks : ''}` : null };
       } else {
-        data.attendance = { employee_id: emp.id, work_date: date, in_time: null, out_time: null, override_status: st, override_reason: `Imported${remarks ? ': ' + remarks : ''}` };
+        // No punch-in: keep a punch-out time if one is given (e.g. "forgot to punch in").
+        data.attendance = { employee_id: emp.id, work_date: date, in_time: null, out_time: tout ? ts(tout) : null, override_status: st, override_reason: `Imported${remarks ? ': ' + remarks : ''}` };
       }
     }
     return { line: i + 2, data, errors };

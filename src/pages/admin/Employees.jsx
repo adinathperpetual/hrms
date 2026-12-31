@@ -45,6 +45,10 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) 
     if (panMasked && f.pan !== initial.pan) v.pan = 'Type the full PAN, or leave it as it was.';
     if (existing.some((x) => x.id !== f.id && x.emp_code.toLowerCase() === f.emp_code.trim().toLowerCase())) v.emp_code = 'Another employee already has this ID.';
     if (existing.some((x) => x.id !== f.id && x.email.toLowerCase() === f.email.trim().toLowerCase())) v.email = 'Another employee already uses this email.';
+    const pe = (f.personal_email || '').trim().toLowerCase();
+    if (pe && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(pe)) v.personal_email = 'Enter a valid email, e.g. name@gmail.com';
+    else if (pe && pe === f.email.trim().toLowerCase()) v.personal_email = 'This is the same as the work email.';
+    else if (pe && existing.some((x) => x.id !== f.id && [x.email, x.personal_email].some((m) => (m || '').toLowerCase() === pe))) v.personal_email = 'Another employee already uses this email.';
     setErr(v);
     if (Object.keys(v).length) { toast.error('Please fix the highlighted fields'); return; }
     setBusy(true);
@@ -64,6 +68,7 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) 
         <TextInput label="Employee ID" name="emp_code" value={f.emp_code} onChange={set('emp_code')} error={err.emp_code} placeholder="E014" />
         <TextInput label="Full name" name="full_name" value={f.full_name} onChange={set('full_name')} error={err.full_name} autoComplete="off" />
         <TextInput label="Work email" name="email" type="email" inputMode="email" autoCapitalize="none" value={f.email} onChange={set('email')} error={err.email} hint="Used to sign in." className="sm:col-span-2" />
+        <TextInput label="Personal Gmail (optional)" name="personal_email" type="email" inputMode="email" autoCapitalize="none" value={f.personal_email || ''} onChange={set('personal_email')} error={err.personal_email} hint="Can also be used to sign in, with the same password or with “Continue with Google”." className="sm:col-span-2" />
         <TextInput label="Mobile" name="mobile" inputMode="numeric" maxLength={10} value={f.mobile || ''} onChange={(e) => set('mobile')(e.target.value.replace(/\D/g, ''))} error={err.mobile} placeholder="10 digits" />
         <TextInput label="Date of birth" name="dob" type="date" value={f.dob || ''} onChange={set('dob')} />
         <TextInput label="Joining date" name="joining_date" type="date" value={f.joining_date || ''} onChange={set('joining_date')} error={err.joining_date} />

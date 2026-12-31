@@ -24,6 +24,7 @@ export function friendlyError(err) {
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Could not reach the server. Check your internet connection and try again.';
   if (/Invalid login credentials/i.test(msg)) return 'That email and password don’t match. Check both, or use “Forgot password”.';
   if (/Email not confirmed/i.test(msg)) return 'Please confirm your email first — open the link we sent you, then sign in.';
+  if (/GMAIL_LINK_REQUIRED/i.test(msg)) return 'This Gmail belongs to someone who already signs in with their work email. Sign in with the work email, then link Google under My profile.';
   if (/EMAIL_NOT_REGISTERED|Database error saving new user/i.test(msg)) return 'This email isn’t in the employee list yet. Ask HR to add your work email, then try again.';
   if (/User already registered/i.test(msg)) return 'You already have a password. Use “Sign in”, or “Forgot password” if you can’t remember it.';
   if (/Password should be at least/i.test(msg)) return 'Use a password of at least 8 characters.';
@@ -61,7 +62,7 @@ export function companyCode() {
 }
 
 const blankToNull = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === '' ? null : v]));
-const EMP_FIELDS = ['emp_code', 'full_name', 'email', 'mobile', 'dob', 'joining_date', 'aadhaar', 'pan', 'address', 'department', 'designation', 'monthly_salary', 'opening_leave', 'role', 'active', 'reports_to', 'bank_account', 'ifsc', 'uan', 'esic_no', 'payroll_access'];
+const EMP_FIELDS = ['emp_code', 'full_name', 'email', 'personal_email', 'mobile', 'dob', 'joining_date', 'aadhaar', 'pan', 'address', 'department', 'designation', 'monthly_salary', 'opening_leave', 'role', 'active', 'reports_to', 'bank_account', 'ifsc', 'uan', 'esic_no', 'payroll_access'];
 
 // ---------------------------------------------------------------- live
 function liveApi() {
@@ -104,12 +105,23 @@ function liveApi() {
     async init() { await sb.auth.getSession(); },
     async getSession() { return (await sb.auth.getSession()).data.session; },
     onAuth(cb) { const { data } = sb.auth.onAuthStateChange((event, session) => cb(event, session)); return () => data.subscription.unsubscribe(); },
-    async signIn(email, password) { unwrap(await sb.auth.signInWithPassword({ email: email.trim(), password })); sb.rpc('log_activity', { p_action: 'session.sign_in', p_detail: { device: navigator.userAgent.slice(0, 200) } }).then(() => {}, () => {}); },
+    // A saved personal Gmail works too: it is swapped for the account's email before signing in.
+    async signIn(email, password) {
+      const typed = email.trim();
+      const account = typed.includes('@') ? (await sb.rpc('login_email_for', { p_email: typed })).data : null;
+      unwrap(await sb.auth.signInWithPassword({ email: account || typed, password })); sb.rpc('log_activity', { p_action: 'session.sign_in', p_detail: { device: navigator.userAgent.slice(0, 200) } }).then(() => {}, () => {}); },
     async signUp(email, password) {
+      const account = (await sb.rpc('login_email_for', { p_email: email.trim() })).data;
+      if (account) throw new Error('You already have an HRMS login. Use “Sign in” with this Gmail and your password.');
       const data = unwrap(await sb.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: redirect() } }));
       return { needsConfirmation: !data.session };
     },
-    async sendReset(email) { unwrap(await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: redirect() })); },
+    async sendReset(email) { const account = (await sb.rpc('login_email_for', { p_email: email.trim() })).data; unwrap(await sb.auth.resetPasswordForEmail(account || email.trim(), { redirectTo: redirect() })); },
+    // "Continue with Google" (Gmail). Google must be switched on in Supabase → Authentication → Providers.
+    async signInWithGoogle() { unwrap(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirect(), queryParams: { prompt: 'select_account' } } })); },
+    // Profile: link a Google account to the signed-in login (needs "manual linking" on in Supabase).
+    async linkGoogle() { unwrap(await sb.auth.linkIdentity({ provider: 'google', options: { redirectTo: redirect() } })); },
+    async googleIdentity() { const { data } = await sb.auth.getUserIdentities(); return (data?.identities || []).find((i) => i.provider === 'google') || null; },
     async verifyRecovery(email, code) { unwrap(await sb.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'recovery' })); },
     async verifyTokenHash(token_hash) { unwrap(await sb.auth.verifyOtp({ token_hash, type: 'recovery' })); },
     async updatePassword(password) { unwrap(await sb.auth.updateUser({ password })); },
@@ -414,6 +426,9 @@ function demoApi() {
     },
     async signUp(email) { await wait(); if (!db.employees.some((x) => x.email === email.trim().toLowerCase())) throw new DemoError('EMAIL_NOT_REGISTERED'); return { needsConfirmation: true }; },
     async sendReset() { await wait(); },
+    async signInWithGoogle() { await wait(); throw new DemoError('Sign in with Google works on the real HRMS, not in demo mode.'); },
+    async linkGoogle() { await wait(); throw new DemoError('Linking Google works on the real HRMS, not in demo mode.'); },
+    async googleIdentity() { return null; },
     async verifyRecovery(email, code) { await wait(); if (!/^\d{6,10}$/.test(code.trim())) throw new DemoError('Token has expired or is invalid'); },
     async verifyTokenHash() { await wait(); },
     async updatePassword() { await wait(); },

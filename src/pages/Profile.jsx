@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useRef } from 'react';
-import { Monitor, Moon, Sun, KeyRound, LogOut, RotateCcw, Wallet, CalendarDays, BookOpen, PencilLine, Paperclip } from 'lucide-react';
+import { Monitor, Moon, Sun, KeyRound, LogOut, RotateCcw, Wallet, CalendarDays, BookOpen, PencilLine, Paperclip, Link2 } from 'lucide-react';
 import { useAsync } from '../components/hooks.js';
 import { Field, LeaveStatus } from '../components/ui.jsx';
 import { Link } from 'react-router-dom';
@@ -24,6 +24,7 @@ export default function Profile() {
   const [pwOpen, setPwOpen] = useState(false);
   const changes = useAsync(() => api.listProfileChanges({ employeeId: me.id }), [me.id]);
   // My joining, PF / ESIC and tax forms (read-only; HR keeps them up to date).
+  const google = useAsync(() => api.googleIdentity().catch(() => null), []);
   const myForms = useAsync(() => api.listCompliance({ employeeId: me.id }), [me.id]);
   // PF / ESIC forms show once HR has started them for this person (while they don't apply, they stay hidden).
   const myItems = itemsFor(me).filter((i) => !i.needs || (myForms.data || []).some((r) => r.item_key === i.key && r.status !== 'na'));
@@ -96,6 +97,10 @@ export default function Profile() {
             <Link to="/attendance" className="flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-surface-2"><CalendarDays className="w-5 h-5 text-muted" />My attendance</Link>
             <Link to="/policies" className="flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-surface-2"><BookOpen className="w-5 h-5 text-muted" />Policies</Link>
             <button onClick={() => setPwOpen(true)} className="w-full flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-surface-2 text-left"><KeyRound className="w-5 h-5 text-muted" />Change password</button>
+            {/* Google: sign in with a Gmail too (Google doesn't allow this inside the Android app) */}
+            {!IS_DEMO && !/PerpetualHRMSApp/.test(navigator.userAgent) && (google.data
+              ? <div className="flex items-center gap-3 px-3 min-h-[48px] text-[15px]"><Link2 className="w-5 h-5 text-present" /><span className="min-w-0 truncate">Google linked: {google.data.identity_data?.email || 'Gmail'}</span></div>
+              : <button onClick={async () => { try { await api.linkGoogle(); } catch (x) { toast.error('Couldn’t link Google', { detail: friendlyError(x) }); } }} className="w-full flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-surface-2 text-left"><Link2 className="w-5 h-5 text-muted" />Link Google account (Gmail)</button>)}
             {IS_DEMO && <button onClick={() => { api.resetDemo(); window.location.reload(); }} className="w-full flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-surface-2 text-left"><RotateCcw className="w-5 h-5 text-muted" />Reset demo data</button>}
             <button onClick={signOut} className="w-full flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-absent/[0.06] text-absent text-left"><LogOut className="w-5 h-5" />Sign out</button>
           </section>

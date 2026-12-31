@@ -69,7 +69,7 @@ export default function Payroll() {
     setGen('save');
     try {
       await api.savePayslips(ym, slips);
-      toast.success(`Payslips generated for ${slips.length} employees`, { detail: `${monthLabel(ym)} · employees can now see them in Payslips. Nothing is emailed until you click Email payslips.` });
+      toast.success(`Payslips generated for ${slips.length} employees`, { detail: `${monthLabel(ym)} · employees can now see them in Payslips.` });
     } catch (e) { toast.error('Couldn’t generate payslips', { detail: friendlyError(e) }); } finally { setGen(''); }
   };
   const emailAll = async (employeeId) => {

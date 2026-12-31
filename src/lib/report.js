@@ -57,14 +57,14 @@ export function attendanceWorkbook({ ym, people, offices = [], settings }) {
 
 export function employeesWorkbook(employees) {
   const rows = employees.map((e) => ({
-    'Employee ID': e.emp_code, 'Full name': e.full_name, 'Work email': e.email, Mobile: e.mobile || '',
+    'Employee ID': e.emp_code, 'Full name': e.full_name, Email: e.email, Mobile: e.mobile || '',
     'Date of birth': e.dob || '', 'Joining date': e.joining_date || '', Aadhaar: e.aadhaar || '', PAN: e.pan || '',
     Address: e.address || '', Department: e.department || '', Designation: e.designation || '',
     'Monthly salary': Number(e.monthly_salary || 0), 'Opening paid leave': Number(e.opening_leave || 0),
     Role: roleLabel(e.role), Active: e.active ? 'Yes' : 'No',
   }));
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, sheet(rows, { 'Full name': 24, 'Work email': 30, Address: 40 }), 'Employees');
+  XLSX.utils.book_append_sheet(wb, sheet(rows, { 'Full name': 24, Email: 30, Address: 40 }), 'Employees');
   return wb;
 }
 

@@ -50,7 +50,7 @@ function NotLinked({ onSignOut }) {
       <div className="card max-w-md p-8 text-center">
         <Logo className="justify-center mb-6" />
         <h1 className="font-display font-bold text-xl">Your login isn’t linked to an employee yet</h1>
-        <p className="text-muted mt-2">You’re signed in, but we can’t find an active employee record with this email. Ask HR to check that your work email is in the employee list and that you’re marked active.</p>
+        <p className="text-muted mt-2">You’re signed in, but we can’t find an active employee record with this email. Ask HR to check that your em is in the employee list and that you’re marked active.</p>
         <button className="btn-primary mt-6 w-full" onClick={onSignOut}>Sign out</button>
       </div>
     </div>

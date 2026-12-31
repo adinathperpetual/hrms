@@ -7,13 +7,13 @@ import * as importers from '../../lib/importers.js';
 import { useApp } from '../../components/AppContext.jsx';
 import { useAsync } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
-import { PageHeader, MonthSwitcher, ErrorNote, Skeleton, Select, Field } from '../../components/ui.jsx';
+import { PageHeader, MonthSwitcher, ErrorNote, Skeleton, Field } from '../../components/ui.jsx';
 import { Legend, DayDetail } from '../../components/AttendanceCalendar.jsx';
 import { DecisionButtons } from '../../components/LateCard.jsx';
 import Modal from '../../components/Modal.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { todayIST, monthOf, monthStart, monthEnd, eachDay, dow, DAY_SHORT, fmtDate, dayName, monthLabel } from '../../lib/dates.js';
-import { monthDays, summarize, STATUS, CORRECTABLE } from '../../lib/attendance.js';
+import { monthDays, summarize, STATUS } from '../../lib/attendance.js';
 import { saveWorkbook, saveBytes } from '../../components/download.js';
 import { useBrand } from '../../components/Brand.jsx';
 
@@ -53,10 +53,7 @@ function Correct({ cell, onClose, onSaved }) {
           )}
           <div className="rounded-2xl border border-line/70 p-4 space-y-4">
             <div className="flex items-center gap-2 font-medium"><PencilLine className="w-4 h-4 text-cobalt" />Correct this day</div>
-            <Select label="Set status to" name="status" value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">Choose…</option>
-              {CORRECTABLE.map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
-            </Select>
+            <StatusPicker value={status} onChange={setStatus} />
             <Field label="Reason (required)" htmlFor="corr-reason" error={err}>
               <textarea id="corr-reason" className="input py-2.5 min-h-[76px]" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Client visit, confirmed by manager" />
             </Field>
@@ -64,6 +61,40 @@ function Correct({ cell, onClose, onSaved }) {
         </div>
       )}
     </Modal>
+  );
+}
+
+// The day status as a few buttons instead of a long list:
+// Present · Half day · Leave (→ Paid / Unpaid, Full / Half day) · Absent · Off (→ Holiday / Week off).
+const MAIN = [['present', 'Present'], ['half_day', 'Half day'], ['leave', 'Leave'], ['absent', 'Absent'], ['off', 'Off']];
+const groupOf = (s) => (/leave$/.test(s || '') ? 'leave' : s === 'holiday' || s === 'week_off' ? 'off' : s || '');
+function StatusPicker({ value, onChange }) {
+  const group = groupOf(value);
+  const paid = !/unpaid/.test(value || '');
+  const half = /^half_(paid|unpaid)/.test(value || '');
+  const leave = (p, h) => onChange(`${h ? 'half_' : ''}${p ? 'paid' : 'unpaid'}_leave`);
+  const chip = (on, label, click) => (
+    <button key={label} type="button" aria-pressed={on} onClick={click}
+      className={`h-11 px-3.5 rounded-xl text-[14px] font-medium border transition-colors ${on ? 'bg-navy text-white border-navy dark:bg-cobalt dark:border-cobalt' : 'bg-surface border-line text-muted hover:text-ink'}`}>{label}</button>
+  );
+  return (
+    <div className="space-y-3">
+      <div className="label">Set this day to</div>
+      <div className="flex flex-wrap gap-1.5">
+        {MAIN.map(([k, label]) => chip(group === k, label, () => onChange(k === 'leave' ? (group === 'leave' ? value : 'paid_leave') : k === 'off' ? (group === 'off' ? value : 'holiday') : k)))}
+      </div>
+      {group === 'leave' && (
+        <div className="flex flex-wrap gap-1.5 pl-1">
+          {chip(paid, 'Paid', () => leave(true, half))}{chip(!paid, 'Unpaid', () => leave(false, half))}
+          <span className="w-px bg-line mx-1" />
+          {chip(!half, 'Full day', () => leave(paid, false))}{chip(half, 'Half day', () => leave(paid, true))}
+        </div>
+      )}
+      {group === 'off' && (
+        <div className="flex flex-wrap gap-1.5 pl-1">{chip(value === 'holiday', 'Holiday', () => onChange('holiday'))}{chip(value === 'week_off', 'Week off', () => onChange('week_off'))}</div>
+      )}
+      {value && <p className="hint !mt-1">Will be saved as: <b className="text-ink">{STATUS[value]?.label}</b></p>}
+    </div>
   );
 }
 

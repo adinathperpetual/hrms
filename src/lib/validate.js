@@ -12,7 +12,7 @@ export function validateEmployee(e) {
   const err = {};
   if (!e.emp_code?.trim()) err.emp_code = 'Enter an employee ID, e.g. E014.';
   if (!e.full_name?.trim()) err.full_name = 'Enter the full name.';
-  if (!isEmail(e.email)) err.email = 'Enter a valid work email — this is what they sign in with.';
+  if (!isEmail(e.email)) err.email = 'Enter a valid email (work or Gmail) — this is what they sign in with.';
   if (e.mobile && !isMobile(e.mobile)) err.mobile = 'Mobile must be 10 digits, without +91.';
   // A masked Aadhaar or bank number (********1234) means "not changed".
   if (e.aadhaar && !String(e.aadhaar).includes('*') && !isAadhaar(e.aadhaar)) err.aadhaar = 'Aadhaar must be exactly 12 digits.';

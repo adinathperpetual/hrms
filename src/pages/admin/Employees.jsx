@@ -47,7 +47,7 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) 
     if (existing.some((x) => x.id !== f.id && x.email.toLowerCase() === f.email.trim().toLowerCase())) v.email = 'Another employee already uses this email.';
     const pe = (f.personal_email || '').trim().toLowerCase();
     if (pe && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(pe)) v.personal_email = 'Enter a valid email, e.g. name@gmail.com';
-    else if (pe && pe === f.email.trim().toLowerCase()) v.personal_email = 'This is the same as the work email.';
+    else if (pe && pe === f.email.trim().toLowerCase()) v.personal_email = 'This is the same as the sign-in email.';
     else if (pe && existing.some((x) => x.id !== f.id && [x.email, x.personal_email].some((m) => (m || '').toLowerCase() === pe))) v.personal_email = 'Another employee already uses this email.';
     setErr(v);
     if (Object.keys(v).length) { toast.error('Please fix the highlighted fields'); return; }
@@ -62,13 +62,13 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) 
   };
 
   return (
-    <Modal open={open} onClose={onClose} wide title={f.id ? `Edit ${initial.full_name}` : 'Add employee'} subtitle={f.id ? `Employee ID ${initial.emp_code}` : 'They’ll be able to create a login with the work email below.'}
+    <Modal open={open} onClose={onClose} wide title={f.id ? `Edit ${initial.full_name}` : 'Add employee'} subtitle={f.id ? `Employee ID ${initial.emp_code}` : 'They’ll be able to create a login with the sign-in email below.'}
       footer={<><button type="button" className="btn-ghost" onClick={onClose}>Cancel</button><button form="emp-form" className="btn-primary min-w-[140px]" disabled={busy}>{busy ? 'Saving…' : f.id ? 'Save changes' : 'Add employee'}</button></>}>
       <form id="emp-form" onSubmit={submit} noValidate className="grid sm:grid-cols-2 gap-4">
         <TextInput label="Employee ID" name="emp_code" value={f.emp_code} onChange={set('emp_code')} error={err.emp_code} placeholder="E014" />
         <TextInput label="Full name" name="full_name" value={f.full_name} onChange={set('full_name')} error={err.full_name} autoComplete="off" />
-        <TextInput label="Work email" name="email" type="email" inputMode="email" autoCapitalize="none" value={f.email} onChange={set('email')} error={err.email} hint="Used to sign in." className="sm:col-span-2" />
-        <TextInput label="Personal Gmail (optional)" name="personal_email" type="email" inputMode="email" autoCapitalize="none" value={f.personal_email || ''} onChange={set('personal_email')} error={err.personal_email} hint="Can also be used to sign in, with the same password." className="sm:col-span-2" />
+        <TextInput label="Email (used to sign in)" name="email" type="email" inputMode="email" autoCapitalize="none" value={f.email} onChange={set('email')} error={err.email} hint="Work email or Gmail, whichever the employee uses." className="sm:col-span-2" />
+        <TextInput label="Second email (optional)" name="personal_email" type="email" inputMode="email" autoCapitalize="none" value={f.personal_email || ''} onChange={set('personal_email')} error={err.personal_email} hint="Can also be used to sign in, with the same password." className="sm:col-span-2" />
         <TextInput label="Mobile" name="mobile" inputMode="numeric" maxLength={10} value={f.mobile || ''} onChange={(e) => set('mobile')(e.target.value.replace(/\D/g, ''))} error={err.mobile} placeholder="10 digits" />
         <TextInput label="Date of birth" name="dob" type="date" value={f.dob || ''} onChange={set('dob')} />
         <TextInput label="Joining date" name="joining_date" type="date" value={f.joining_date || ''} onChange={set('joining_date')} error={err.joining_date} />
@@ -175,7 +175,7 @@ export default function Employees() {
           </>
         )}
       </section>
-      <ImportDialog open={imp} onClose={() => setImp(false)} title="Import employees" subtitle="Add many employees at once from an Excel file. Each can then create a login with their work email." noun="employee"
+      <ImportDialog open={imp} onClose={() => setImp(false)} title="Import employees" subtitle="Add many employees at once from an Excel file. Each can then create a login with their email (work or Gmail)." noun="employee"
         templateName="Employee-import-template.xlsx" makeTemplate={async () => importers.employeeTemplate()}
         parse={(rows) => importers.parseEmployees(rows, emps.data || [])}
         columns={[{ label: 'ID', get: (d) => d.emp_code }, { label: 'Name', get: (d) => d.full_name }, { label: 'Email', get: (d) => d.email }, { label: 'Joined', get: (d) => d.joining_date && fmtDate(d.joining_date) }, { label: 'Salary', get: (d) => d.monthly_salary !== '' && inr(d.monthly_salary) }, { label: 'Role', get: (d) => roleLabel(d.role) }]}

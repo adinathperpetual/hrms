@@ -43,7 +43,7 @@ export function holidayTemplate(year = new Date().getFullYear()) {
 // Before checking rows, look at the column headings: an attendance file dropped into the
 // employee import (or the other way round) gets one clear message instead of an error per row.
 const KINDS = {
-  employees: { label: 'employee list', where: 'HR desk → Employees → Import', test: (h) => h.has('full name') || h.has('work email') },
+  employees: { label: 'employee list', where: 'HR desk → Employees → Import', test: (h) => h.has('full name') || h.has('work email') || h.has('email') },
   attendance: { label: 'attendance file', where: 'HR desk → Team attendance → Import attendance', test: (h) => h.has('employee id') && h.has('date') && (h.has('status') || h.has('punch in')) },
   summary: { label: 'attendance summary report (one line per employee)', where: 'nowhere: it is a report. To import attendance, use the template under HR desk → Team attendance → Import attendance', test: (h) => h.has('employee id') && h.has('present') && !h.has('date') },
   holidays: { label: 'holiday calendar', where: 'Settings → Holidays → Upload calendar', test: (h) => (h.has('holiday name') || h.has('holiday')) && h.has('date') },
@@ -72,15 +72,15 @@ export function parseHolidays(rows) {
 
 // ------------------------------------------------------------------ employees
 const EMP_MAP = [
-  ['Employee ID', 'emp_code'], ['Full name', 'full_name'], ['Work email', 'email'], ['Mobile', 'mobile'], ['Date of birth', 'dob'],
+  ['Employee ID', 'emp_code'], ['Full name', 'full_name'], ['Email', 'email'], ['Work email', 'email'], ['Mobile', 'mobile'], ['Date of birth', 'dob'],
   ['Joining date', 'joining_date'], ['Aadhaar', 'aadhaar'], ['PAN', 'pan'], ['Address', 'address'], ['Department', 'department'],
   ['Designation', 'designation'], ['Monthly salary', 'monthly_salary'], ['Opening paid leave', 'opening_leave'], ['Role', 'role'], ['Active', 'active'],
 ];
 export function employeeTemplate() {
-  const ex = { 'Employee ID': 'E014', 'Full name': 'Riya Sharma', 'Work email': 'riya.sharma@yourcompany.com', Mobile: '9876543210', 'Date of birth': '1996-05-14', 'Joining date': '2026-12-01', Aadhaar: '123412341234', PAN: 'ABCDE1234F', Address: 'Andheri West, Mumbai', Department: 'Research', Designation: 'Research Associate', 'Monthly salary': 45000, 'Opening paid leave': 0, Role: 'Employee', Active: 'Yes' };
+  const ex = { 'Employee ID': 'E014', 'Full name': 'Riya Sharma', Email: 'riya.sharma@gmail.com', Mobile: '9876543210', 'Date of birth': '1996-05-14', 'Joining date': '2026-12-01', Aadhaar: '123412341234', PAN: 'ABCDE1234F', Address: 'Andheri West, Mumbai', Department: 'Research', Designation: 'Research Associate', 'Monthly salary': 45000, 'Opening paid leave': 0, Role: 'Employee', Active: 'Yes' };
   return sheetWithNotes([ex],
-    ['Employee import template', '', 'One employee per row. Keep the column headings as they are.', 'Required: Employee ID, Full name, Work email, Joining date, Monthly salary.',
-      'Work email: the email they will sign in with.', 'Dates: YYYY-MM-DD or DD-MM-YYYY. Mobile: 10 digits. Aadhaar: 12 digits. PAN: ABCDE1234F.',
+    ['Employee import template', '', 'One employee per row. Keep the column headings as they are.', 'Required: Employee ID, Full name, Email, Joining date, Monthly salary.',
+      'Email: the email they will sign in with (work email or Gmail).', 'Dates: YYYY-MM-DD or DD-MM-YYYY. Mobile: 10 digits. Aadhaar: 12 digits. PAN: ABCDE1234F.',
       'Role: Employee or HR. Active: Yes or No (blank = Yes).', 'Replace the example row, save, then upload in HR desk → Employees → Import.', 'Rows with errors are shown before anything is saved, so you can fix them and upload again.'],
     [12, 22, 32, 13, 13, 13, 15, 13, 30, 16, 22, 15, 18, 10, 8]);
 }
@@ -91,7 +91,8 @@ export function parseEmployees(rows, existing = []) {
   const seenCode = new Set(), seenEmail = new Set();
   return rows.map((r, i) => {
     const d = {};
-    for (const [col, key] of EMP_MAP) d[key] = r[col] ?? '';
+    // Several headings can fill one field (e.g. Email or Work email): the first one present wins.
+    for (const [col, key] of EMP_MAP) if (d[key] === undefined || d[key] === '') d[key] = r[col] ?? '';
     for (const k of ['emp_code', 'full_name', 'email', 'mobile', 'aadhaar', 'pan', 'address', 'department', 'designation']) d[k] = String(d[k] ?? '').trim();
     d.email = d.email.toLowerCase(); d.pan = d.pan.toUpperCase(); d.aadhaar = d.aadhaar.replace(/\s/g, ''); d.mobile = d.mobile.replace(/[\s-]/g, '').replace(/^\+?91(?=\d{10}$)/, '');
     d.dob = toISODate(d.dob); d.joining_date = toISODate(d.joining_date);

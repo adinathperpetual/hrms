@@ -25,7 +25,7 @@ export default function ResetPassword({ initial, onExit }) {
 
   const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); } };
 
-  const sendCode = (e) => { e?.preventDefault(); if (!isEmail(email)) return setErr('Enter your work email, e.g. name@yourcompany.com'); run(async () => { await api.sendReset(email); setStep('sent'); }); };
+  const sendCode = (e) => { e?.preventDefault(); if (!isEmail(email)) return setErr('Enter your email, e.g. name@gmail.com'); run(async () => { await api.sendReset(email); setStep('sent'); }); };
   const save = (e) => {
     e.preventDefault();
     if (pw.length < 8) return setErr('Use at least 8 characters.');
@@ -35,7 +35,7 @@ export default function ResetPassword({ initial, onExit }) {
 
   const idx = STEPS.indexOf(step);
   const titles = {
-    email: ['Reset your password', 'Enter your work email. We’ll send you a link to reset your password.'],
+    email: ['Reset your password', 'Enter your email. We’ll send you a link to reset your password.'],
     sent: ['Check your email', 'If this email is registered with us, we’ve sent a password reset link to it. Open the link to set a new password. It expires in 1 hour.'],
     new: ['Set a new password', 'Choose a password you haven’t used before. At least 8 characters.'],
     done: ['Password changed', 'Your new password is ready. Sign in with it to continue.'],
@@ -58,7 +58,7 @@ export default function ResetPassword({ initial, onExit }) {
           <motion.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.18 }}>
             {step === 'email' && (
               <form onSubmit={sendCode} noValidate className="space-y-4">
-                <TextInput label="Work email" name="reset-email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
+                <TextInput label="Email" name="reset-email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
                 <button className="btn-primary w-full !min-h-[48px]" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button>
               </form>
             )}

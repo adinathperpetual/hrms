@@ -38,7 +38,7 @@ export default function Login({ onStartReset }) {
   // otherwise the HRMS product's.
   useEffect(() => { brand.reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per visit
   const switchMode = (m) => { setMode(m); setErr({}); setSent(null); };
-  // Find the company from the work email, so its name and logo show before signing in.
+  // Find the company from the email, so its name and logo show before signing in.
   // A ?c=company link still works when the email belongs to no single company.
   const findCompany = async () => {
     if (!isEmail(email)) return;
@@ -51,7 +51,7 @@ export default function Login({ onStartReset }) {
   const submit = async (e) => {
     e.preventDefault();
     const er = {};
-    if (!isEmail(email)) er.email = 'Enter your work email, e.g. name@yourcompany.com';
+    if (!isEmail(email)) er.email = 'Enter your email, e.g. name@gmail.com';
     if (mode !== 'forgot' && !pw) er.pw = 'Enter your password.';
     if (mode === 'first' && pw.length < 8) er.pw = 'Use at least 8 characters.';
     if (mode === 'first' && pw !== pw2) er.pw2 = 'The two passwords don’t match.';
@@ -90,8 +90,8 @@ export default function Login({ onStartReset }) {
         <div className="w-full max-w-[420px] -mt-14 lg:mt-0 card shadow-lift p-6 sm:p-8 relative">
           <h2 className="font-display font-bold text-[22px]">{mode === 'signin' ? 'Sign in' : mode === 'first' ? 'Create your password' : 'Reset your password'}</h2>
           <p className="text-muted text-[15px] mt-1 mb-5">
-            {mode === 'signin' && 'Use your work email and password.'}
-            {mode === 'first' && 'First time here? Use the work email HR registered for you.'}
+            {mode === 'signin' && 'Use your email and password.'}
+            {mode === 'first' && 'First time here? Use the email HR registered for you.'}
             {mode === 'forgot' && 'We’ll email you a link to set a new password.'}
           </p>
           <Segmented id="login" className="w-full mb-6" size="sm" value={mode} onChange={switchMode}
@@ -107,7 +107,7 @@ export default function Login({ onStartReset }) {
               </motion.div>
             ) : (
               <motion.form key={mode} onSubmit={submit} noValidate initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }} className="space-y-4">
-                <TextInput label="Work email or Gmail" name="email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={findCompany} error={err.email} placeholder="name@yourcompany.com" />
+                <TextInput label="Email" name="email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={findCompany} error={err.email} placeholder="name@gmail.com" />
                 {mode !== 'forgot' && (
                   <TextInput label={mode === 'first' ? 'Choose a password' : 'Password'} name="password" type="password" autoComplete={mode === 'first' ? 'new-password' : 'current-password'} value={pw} onChange={(e) => setPw(e.target.value)} error={err.pw} hint={mode === 'first' ? 'At least 8 characters.' : undefined} />
                 )}

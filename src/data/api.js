@@ -24,8 +24,8 @@ export function friendlyError(err) {
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Could not reach the server. Check your internet connection and try again.';
   if (/Invalid login credentials/i.test(msg)) return 'That email and password don’t match. Check both, or use “Forgot password”.';
   if (/Email not confirmed/i.test(msg)) return 'Please confirm your email first — open the link we sent you, then sign in.';
-  if (/GMAIL_LINK_REQUIRED/i.test(msg)) return 'This Gmail belongs to someone who already signs in with their work email. Sign in with the work email and password instead.';
-  if (/EMAIL_NOT_REGISTERED|Database error saving new user/i.test(msg)) return 'This email isn’t in the employee list yet. Ask HR to add your work email, then try again.';
+  if (/GMAIL_LINK_REQUIRED/i.test(msg)) return 'This email belongs to someone who already has a login with another email. Sign in with that email and password instead.';
+  if (/EMAIL_NOT_REGISTERED|Database error saving new user/i.test(msg)) return 'This email isn’t in the employee list yet. Ask HR to add your em, then try again.';
   if (/User already registered/i.test(msg)) return 'You already have a password. Use “Sign in”, or “Forgot password” if you can’t remember it.';
   if (/Password should be at least/i.test(msg)) return 'Use a password of at least 8 characters.';
   if (/rate limit/i.test(msg)) return 'Too many emails sent in a short time. Wait a few minutes and try again.';

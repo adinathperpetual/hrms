@@ -38,7 +38,28 @@ export function holidayTemplate(year = new Date().getFullYear()) {
     ['Holiday calendar template', '', 'One holiday per row. Keep the two column headings as they are.', 'Date: YYYY-MM-DD (e.g. 2027-01-26) or DD-MM-YYYY. Excel dates work too.', 'Holiday name: e.g. Diwali.', 'Replace the example rows with your own, save, then upload in Settings → Holidays.', 'A date that already exists is updated with the new name.'],
     [14, 32]);
 }
+
+// ------------------------------------------------------------------ wrong file check
+// Before checking rows, look at the column headings: an attendance file dropped into the
+// employee import (or the other way round) gets one clear message instead of an error per row.
+const KINDS = {
+  employees: { label: 'employee list', where: 'HR desk → Employees → Import', test: (h) => h.has('full name') || h.has('work email') },
+  attendance: { label: 'attendance file', where: 'HR desk → Team attendance → Import attendance', test: (h) => h.has('employee id') && h.has('date') && (h.has('status') || h.has('punch in')) },
+  summary: { label: 'attendance summary report (one line per employee)', where: 'nowhere: it is a report. To import attendance, use the template under HR desk → Team attendance → Import attendance', test: (h) => h.has('employee id') && h.has('present') && !h.has('date') },
+  holidays: { label: 'holiday calendar', where: 'Settings → Holidays → Upload calendar', test: (h) => (h.has('holiday name') || h.has('holiday')) && h.has('date') },
+};
+const an = (w) => (/^[aeiou]/i.test(w) ? 'an ' : 'a ') + w;
+function expectSheet(rows, want) {
+  const heads = new Set(Object.keys(rows[0] || {}).map((k) => k.trim().toLowerCase()));
+  if (!rows.length || KINDS[want].test(heads)) return;
+  const other = Object.entries(KINDS).find(([k, v]) => k !== want && v.test(heads));
+  throw new Error(other
+    ? `This looks like ${an(other[1].label)}, not ${an(KINDS[want].label)}. ${other[0] === 'summary' ? 'It can’t be imported' : 'Upload it under'} ${other[0] === 'summary' ? '— to import attendance, use the template under HR desk → Team attendance → Import attendance' : other[1].where}.`
+    : `This file doesn't have the columns of ${an(KINDS[want].label)}. Download the template here, fill it in and upload that.`);
+}
+
 export function parseHolidays(rows) {
+  expectSheet(rows, 'holidays');
   return rows.map((r, i) => {
     const date = toISODate(r.Date ?? r.date ?? r['Date (YYYY-MM-DD)']);
     const name = String(r['Holiday name'] ?? r.Holiday ?? r.Name ?? r.name ?? '').trim();
@@ -64,6 +85,7 @@ export function employeeTemplate() {
     [12, 22, 32, 13, 13, 13, 15, 13, 30, 16, 22, 15, 18, 10, 8]);
 }
 export function parseEmployees(rows, existing = []) {
+  expectSheet(rows, 'employees');
   const codes = new Set(existing.map((e) => e.emp_code.toLowerCase()));
   const emails = new Set(existing.map((e) => e.email.toLowerCase()));
   const seenCode = new Set(), seenEmail = new Set();
@@ -125,6 +147,7 @@ export function attendanceTemplate() {
 }
 /** rows → { line, data: { attendance?, leave? , label }, errors } */
 export function parseAttendance(rows, employees) {
+  expectSheet(rows, 'attendance');
   const byCode = new Map(employees.map((e) => [e.emp_code.toLowerCase(), e]));
   return rows.map((r, i) => {
     const code = String(r['Employee ID'] ?? '').trim();

@@ -21,6 +21,7 @@ A **new installation** runs these in the Supabase SQL Editor, one after the othe
 17. `2026-12-16_hidden_staff.sql` (a login whose own record is kept out of every staff list)
 18. `2026-12-16_hidden_privacy.sql` (nobody else sees a hidden person or their data; their logs are not kept)
 19. `2026-12-31_gmail_login.sql` (a personal Gmail per employee for login, and Sign in with Google)
+20. `2026-12-31_split_leave.sql` (one day of leave, half paid and half unpaid)
 
 Then add the first user with role `admin` and the HRMS owner (see the setup guide).
 

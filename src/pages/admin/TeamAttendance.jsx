@@ -70,7 +70,8 @@ const MAIN = [['present', 'Present'], ['half_day', 'Half day'], ['leave', 'Leave
 const groupOf = (s) => (/leave$/.test(s || '') ? 'leave' : s === 'holiday' || s === 'week_off' ? 'off' : s || '');
 function StatusPicker({ value, onChange }) {
   const group = groupOf(value);
-  const paid = !/unpaid/.test(value || '');
+  const split = value === 'split_leave';   // one full day: half paid, half unpaid
+  const paid = !split && !/unpaid/.test(value || '');
   const half = /^half_(paid|unpaid)/.test(value || '');
   const leave = (p, h) => onChange(`${h ? 'half_' : ''}${p ? 'paid' : 'unpaid'}_leave`);
   const chip = (on, label, click) => (
@@ -85,9 +86,9 @@ function StatusPicker({ value, onChange }) {
       </div>
       {group === 'leave' && (
         <div className="flex flex-wrap gap-1.5 pl-1">
-          {chip(paid, 'Paid', () => leave(true, half))}{chip(!paid, 'Unpaid', () => leave(false, half))}
-          <span className="w-px bg-line mx-1" />
-          {chip(!half, 'Full day', () => leave(paid, false))}{chip(half, 'Half day', () => leave(paid, true))}
+          {chip(paid, 'Paid', () => leave(true, half))}{chip(!paid && !split, 'Unpaid', () => leave(false, half))}{chip(split, 'Half paid + half unpaid', () => onChange('split_leave'))}
+          {!split && <><span className="w-px bg-line mx-1" />
+          {chip(!half, 'Full day', () => leave(paid, false))}{chip(half, 'Half day', () => leave(paid, true))}</>}
         </div>
       )}
       {group === 'off' && (
@@ -196,7 +197,7 @@ export default function TeamAttendance() {
 function PersonModal({ r, ym, onClose }) {
   const s = r.summary;
   const parts = [['Present', s.present, '#1F9D6B'], ['Half day', s.half_day, '#E0A526'], ['Paid leave', s.paid_leave, '#6D5EF0'], ['Unpaid leave', s.unpaid_leave, '#B4532A'], ['Absent', s.absent, '#E1574C'], ['Holiday', s.holiday, '#4FB3D9'], ['Week off', s.week_off, '#8B93A1']].filter(([, v]) => v > 0);
-  const notable = r.days.filter((d) => ['absent', 'half_day', 'paid_leave', 'half_paid_leave', 'unpaid_leave', 'half_unpaid_leave', 'incomplete', 'late_pending'].includes(d.status) || d.late || d.workedOnLeave);
+  const notable = r.days.filter((d) => ['absent', 'half_day', 'paid_leave', 'half_paid_leave', 'unpaid_leave', 'half_unpaid_leave', 'split_leave', 'incomplete', 'late_pending'].includes(d.status) || d.late || d.workedOnLeave);
   return (
     <Modal open onClose={onClose} wide title={r.employee.full_name} subtitle={`${r.employee.emp_code} · ${monthLabel(ym)}`}>
       <div className="grid sm:grid-cols-[220px_1fr] gap-5 items-center pb-2">

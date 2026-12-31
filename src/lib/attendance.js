@@ -9,6 +9,7 @@ export const STATUS = {
   half_paid_leave: { label: 'Half-day paid leave', short: '½PL', color: '#6D5EF0' },
   unpaid_leave: { label: 'Unpaid leave', short: 'UL', color: '#B4532A' },
   half_unpaid_leave: { label: 'Half-day unpaid leave', short: '½UL', color: '#B4532A' },
+  split_leave: { label: 'Leave: half paid + half unpaid', short: '½PL+½UL', color: '#8A4FB0' },
   absent: { label: 'Absent', short: 'A', color: '#E1574C' },
   holiday: { label: 'Holiday', short: 'H', color: '#4FB3D9' },
   week_off: { label: 'Week off', short: 'WO', color: '#8B93A1' },
@@ -22,11 +23,11 @@ export const STATUS = {
 };
 
 /** Statuses HR may set by hand when correcting a day. */
-export const CORRECTABLE = ['present', 'half_day', 'paid_leave', 'half_paid_leave', 'unpaid_leave', 'half_unpaid_leave', 'absent', 'holiday', 'week_off'];
+export const CORRECTABLE = ['present', 'half_day', 'paid_leave', 'half_paid_leave', 'unpaid_leave', 'half_unpaid_leave', 'split_leave', 'absent', 'holiday', 'week_off'];
 
 /** Loss-of-pay weight per status. */
 // "incomplete" (missed punch-out) costs a full day until it is regularised.
-export const LOP = { absent: 1, half_day: 0.5, unpaid_leave: 1, half_unpaid_leave: 0.5, not_joined: 1, incomplete: 1 };
+export const LOP = { absent: 1, half_day: 0.5, unpaid_leave: 1, half_unpaid_leave: 0.5, split_leave: 0.5, not_joined: 1, incomplete: 1 };
 
 export const DEFAULT_SETTINGS = {
   // Neutral defaults only. Each company's real name and logo come from its own settings row.
@@ -240,6 +241,7 @@ export function summarize(days, ym) {
       case 'half_paid_leave': s.paid_leave += 0.5; s.present += 0.5; break;
       case 'unpaid_leave': s.unpaid_leave += d.weight ?? 1; break;
       case 'half_unpaid_leave': s.unpaid_leave += 0.5; s.present += 0.5; break;
+      case 'split_leave': s.paid_leave += 0.5; s.unpaid_leave += 0.5; break;   // a full day off: half paid, half unpaid
       case 'absent': s.absent++; break;
       case 'holiday': s.holiday++; break;
       case 'week_off': s.week_off++; break;

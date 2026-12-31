@@ -120,6 +120,7 @@ const STATUS_WORDS = [
   [/^(half ?day paid leave|half pl|1\/2 ?pl|hpl)$/i, 'half_paid_leave'],
   [/^(ul|unpaid leave|unpaid)$/i, 'unpaid_leave'],
   [/^(half ?day unpaid leave|half ul|1\/2 ?ul)$/i, 'half_unpaid_leave'],
+  [/^(half paid ?\+? ?half unpaid( leave)?|leave: half paid \+ half unpaid|split leave|½pl\+½ul)$/i, 'split_leave'],
   [/^(h|holiday|ph|public holiday)$/i, 'holiday'],
   [/^(wo|week ?off|weekly off|off)$/i, 'week_off'],
 ];
@@ -140,7 +141,7 @@ export function attendanceTemplate() {
       { 'Employee ID': 'E002', Date: '2026-11-04', Status: 'Half day', 'Punch in': '10:00', 'Punch out': '14:10', Remarks: '' }],
     ['Attendance import template', '', 'One row per employee per day. Keep the column headings as they are.',
       'Employee ID: as in HR desk → Employees (e.g. E002).', 'Date: YYYY-MM-DD or DD-MM-YYYY.',
-      'Status: Present, Half day, Absent, Paid leave, Half day paid leave, Unpaid leave, Half day unpaid leave, Holiday or Week off.',
+      'Status: Present, Half day, Absent, Paid leave, Half day paid leave, Unpaid leave, Half day unpaid leave, Half paid + half unpaid, Holiday or Week off.',
       'Punch in / Punch out: 24-hour (19:05) or 7:05 pm. Leave blank if not known — the Status is used.',
       'Leave rows become approved leave, so the leave tracker and balances update automatically.',
       'Importing the same employee and date again replaces that day.'],
@@ -169,7 +170,7 @@ export function parseAttendance(rows, employees) {
     if (!errors.length) {
       const st = data.status;
       const ts = (t) => new Date(`${date}T${t}:00+05:30`).toISOString();
-      if (/leave$/.test(st)) {
+      if (/leave$/.test(st) && st !== 'split_leave') {   // split leave is a day status, not a leave request
         data.leave = { employee_id: emp.id, from_date: date, to_date: date, half_day: st.startsWith('half'), paid: st.includes('paid_leave') && !st.includes('unpaid'), days: st.startsWith('half') ? 0.5 : 1, reason: remarks || 'Imported', status: 'approved' };
         if (st.startsWith('half') && (tin || tout)) data.attendance = { employee_id: emp.id, work_date: date, in_time: tin ? ts(tin) : null, out_time: tout ? ts(tout) : null };
       } else if (tin) {

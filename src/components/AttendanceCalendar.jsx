@@ -8,10 +8,10 @@ import { AlertTriangle, PencilLine } from 'lucide-react';
 const HEAD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export function Legend({ compact = false }) {
-  const items = ['present', 'half_day', 'paid_leave', 'unpaid_leave', 'absent', 'holiday', 'week_off'];
+  const items = ['present', 'half_day', 'paid_leave', 'unpaid_leave', 'split_leave', 'absent', 'holiday', 'week_off'];
   return (
     <div className={`flex flex-wrap gap-x-4 gap-y-2 ${compact ? 'text-[12px]' : 'text-[13px]'} text-muted`}>
-      {items.map((k) => <span key={k} className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-[4px]" style={{ background: STATUS[k].color }} />{STATUS[k].label}</span>)}
+      {items.map((k) => <span key={k} className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-[4px]" style={{ background: STATUS[k].color }} />{k === 'split_leave' ? 'P/U: half paid + half unpaid leave' : STATUS[k].label}</span>)}
       <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-[4px] ring-2 ring-absent ring-inset" />Missed punch-out</span>
     </div>
   );

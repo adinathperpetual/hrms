@@ -9,7 +9,7 @@ export const STATUS = {
   half_paid_leave: { label: 'Half-day paid leave', short: '½PL', color: '#6D5EF0' },
   unpaid_leave: { label: 'Unpaid leave', short: 'UL', color: '#B4532A' },
   half_unpaid_leave: { label: 'Half-day unpaid leave', short: '½UL', color: '#B4532A' },
-  split_leave: { label: 'Leave: half paid + half unpaid', short: '½PL+½UL', color: '#8A4FB0' },
+  split_leave: { label: 'Leave: half paid + half unpaid', short: 'P/U', color: '#8A4FB0' },
   absent: { label: 'Absent', short: 'A', color: '#E1574C' },
   holiday: { label: 'Holiday', short: 'H', color: '#4FB3D9' },
   week_off: { label: 'Week off', short: 'WO', color: '#8B93A1' },

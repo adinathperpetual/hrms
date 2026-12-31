@@ -1,6 +1,6 @@
 import { NavLink, useOutlet, useLocation } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Home, CalendarDays, Plane, Wallet, UserRound, Sun, Users, Grid3x3, CheckSquare, Banknote, Settings, Briefcase, LogOut, FileText, BookOpen, Building2, UsersRound, ShieldCheck } from 'lucide-react';
+import { Home, CalendarDays, Plane, Wallet, UserRound, Sun, Users, Grid3x3, CheckSquare, Banknote, Settings, Briefcase, LogOut, FileText, BookOpen, UsersRound, ShieldCheck } from 'lucide-react';
 import Logo from './Logo.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import { Avatar } from './ui.jsx';
@@ -12,8 +12,6 @@ import { pageAllowed } from '../lib/features.js';
 
 // Menus show only the pages this company has switched on (see lib/features.js).
 const allowed = (features, list) => list.filter((n) => pageAllowed(features, n.to));
-// Shown only to the HRMS owner: customer companies and the packages they are on.
-const OWNER_LINK = { to: '/owner', label: 'Companies and packages', short: 'Companies', icon: Building2 };
 // Shown only to managers: approvals for the people who report to them.
 const TEAM_LINK = { to: '/team', label: 'My team', short: 'Team', icon: UsersRound };
 
@@ -54,7 +52,7 @@ function SideLink({ item, badge }) {
 }
 
 function Sidebar({ me, pending, onSignOut }) {
-  const { features, access } = useApp();
+  const { features } = useApp();
   const isHr = isHrRole(me?.role); // HR and the admin both see the HR desk
   return (
     <aside className="hidden lg:flex fixed inset-y-0 left-0 w-[264px] flex-col bg-navy text-white z-30">
@@ -71,12 +69,6 @@ function Sidebar({ me, pending, onSignOut }) {
           <>
             <div className="mt-6 mb-2 px-3 text-[13px] text-white/40 font-medium">Company set-up</div>
             <div className="space-y-0.5">{allowed(features, HR_NAV.filter((n) => SETTINGS_ADMIN_PAGES.includes(n.to))).map((n) => <SideLink key={n.to} item={n} />)}</div>
-          </>
-        )}
-        {access?.is_platform_admin && (
-          <>
-            <div className="mt-6 mb-2 px-3 text-[13px] text-white/40 font-medium">HRMS owner</div>
-            <div className="space-y-0.5"><SideLink item={OWNER_LINK} /></div>
           </>
         )}
       </nav>

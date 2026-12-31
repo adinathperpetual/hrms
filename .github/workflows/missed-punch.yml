@@ -1,15 +1,13 @@
-# Every half hour: sends in-app alerts for missed punches, to the person and to HR,
-# the admin and their manager. Always on: no company can switch these off.
-# The rules live in the database:
-#   * notify_missed_punchins:  no punch-in 1 hour after office start on a working day
+# Missed punch alerts, to the person and to HR, the admin and their manager.
+# They now run every minute inside the database (pg_cron job 'punch-alerts',
+# 2026-12-31_quick_punch_alerts.sql); this job is kept only for a manual run.
+#   * notify_missed_punchins:  no punch-in 5 minutes after office start + grace on a working day
 #                              (not on week offs, holidays or leave days).
-#   * notify_missed_punchouts: punched in but no punch-out 1 hour after office end.
+#   * notify_missed_punchouts: punched in but no punch-out 5 minutes after office closing.
 # Each person is alerted once per day for each.
 name: Missed punch alerts (HRMS)
 
 on:
-  schedule:
-    - cron: '5,35 * * * *'
   workflow_dispatch:
 
 permissions:

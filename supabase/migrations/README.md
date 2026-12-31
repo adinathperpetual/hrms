@@ -22,6 +22,7 @@ A **new installation** runs these in the Supabase SQL Editor, one after the othe
 18. `2026-12-16_hidden_privacy.sql` (nobody else sees a hidden person or their data; their logs are not kept)
 19. `2026-12-31_gmail_login.sql` (a personal Gmail per employee for login, and Sign in with Google)
 20. `2026-12-31_split_leave.sql` (one day of leave, half paid and half unpaid)
+21. `2026-12-31_quick_punch_alerts.sql` (punch-in / punch-out alerts within 5 minutes, run every minute)
 
 Then add the first user with role `admin` and the HRMS owner (see the setup guide).
 

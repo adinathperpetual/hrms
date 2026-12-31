@@ -1,10 +1,8 @@
-# Generates last month's salary slips and emails them on the 5th of every month at 09:00 IST.
-# Can also be run by hand from the Actions tab with the options below.
+# Generates and emails a month's salary slips. Runs only when started by hand (Actions → Run workflow):
+# HR generates slips in the app with Generate, and emails them only with the Email button.
 name: Monthly salary slips (HRMS)
 
 on:
-  schedule:
-    - cron: '30 3 5 * *'   # 03:30 UTC = 09:00 IST on the 5th
   workflow_dispatch:
     inputs:
       month:

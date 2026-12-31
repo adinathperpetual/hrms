@@ -10,7 +10,7 @@ import DocViewer from '../../components/DocViewer.jsx';
 import Modal from '../../components/Modal.jsx';
 import { canSeeFullPan } from '../../lib/roles.js';
 import { api, friendlyError } from '../../data/api.js';
-import { todayIST, monthOf, prevMonth, monthStart, monthEnd, monthLabel } from '../../lib/dates.js';
+import { todayIST, monthOf, monthStart, monthEnd, monthLabel } from '../../lib/dates.js';
 import { buildPayroll } from '../../lib/payroll.js';
 import { inr } from '../../lib/money.js';
 import { saveWorkbook, saveBytes } from '../../components/download.js';
@@ -34,7 +34,8 @@ export default function Payroll() {
   const brand = useBrand();
   const slipBrand = { ...brand, head: companyHead(settings, 'payslip') };
   const today = todayIST();
-  const [ym, setYm] = useState(prevMonth(monthOf(today)));
+  // Opens on the current month; HR can still go back to earlier months.
+  const [ym, setYm] = useState(monthOf(today));
   const [preview, setPreview] = useState(null);
   const emps = useAsync(() => api.listEmployees(), []);
   const att = useAsync(() => api.listAttendance({ from: monthStart(ym), to: monthEnd(ym) }), [ym]);
@@ -68,7 +69,7 @@ export default function Payroll() {
     setGen('save');
     try {
       await api.savePayslips(ym, slips);
-      toast.success(`Payslips generated for ${slips.length} employees`, { detail: `${monthLabel(ym)} · employees can now see them in Payslips. Emails go out on the 5th.` });
+      toast.success(`Payslips generated for ${slips.length} employees`, { detail: `${monthLabel(ym)} · employees can now see them in Payslips. Nothing is emailed until you click Email payslips.` });
     } catch (e) { toast.error('Couldn’t generate payslips', { detail: friendlyError(e) }); } finally { setGen(''); }
   };
   const emailAll = async (employeeId) => {
@@ -102,7 +103,7 @@ export default function Payroll() {
   const loading = !slips;
   return (
     <div>
-      <PageHeader title="Payroll" subtitle="Bonus, incentive, travel expense and other deduction save as you leave each box. Travel expense is paid in full on top of salary. Slips are emailed on the 5th."
+      <PageHeader title="Payroll" subtitle="Bonus, incentive, travel expense and other deduction save as you leave each box. Travel expense is paid in full on top of salary. Generate saves the slips; Email payslips sends them."
         actions={<><MonthSwitcher value={ym} onChange={setYm} max={monthOf(today)} /><button className="btn-outline" onClick={exportX} disabled={!slips?.length}><Download className="w-4 h-4" />Excel for bank</button>{fullPan && <button className="btn-outline" onClick={() => setComp({ purpose: 'TDS / Form 24Q', busy: false })} disabled={!slips}><ShieldCheck className="w-4 h-4" />Export unmasked for compliance</button>}</>} />
       <ErrorNote error={emps.error || att.error || leaves.error || adj.error} onRetry={() => { att.reload(); adj.reload(); }} />
 

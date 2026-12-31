@@ -44,10 +44,10 @@ export default function Payslips() {
 
   return (
     <div>
-      <PageHeader title="Payslips" subtitle="Your salary slip is emailed to you on the 5th of every month." />
+      <PageHeader title="Payslips" subtitle="Your salary slips appear here once HR generates them." />
       <ErrorNote error={slips.error} onRetry={slips.reload} />
       {!slips.data ? <div className="space-y-4"><Skeleton className="h-52 !rounded-3xl" /><Skeleton className="h-64" /></div> : !latest ? (
-        <div className="card"><EmptyState icon={Wallet} title="No payslips yet">Your first salary slip will appear here after the 5th of next month, once payroll has run.</EmptyState></div>
+        <div className="card"><EmptyState icon={Wallet} title="No payslips yet">Your first salary slip will appear here once HR generates payroll.</EmptyState></div>
       ) : (
         <>
           <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="relative overflow-hidden rounded-3xl bg-surface border border-line/70 p-6 sm:p-8 mb-6">

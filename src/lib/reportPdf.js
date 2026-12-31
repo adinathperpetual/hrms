@@ -21,7 +21,7 @@ export function dayRemarks(d) {
     d.status === 'late_pending' && 'Waiting for HR',
     d.row?.late_status === 'approved' && 'Late approved by HR',
     d.row?.late_status === 'rejected' && 'Late not approved by HR',
-    d.corrected && `Corrected by HR: ${d.reason}`,
+    d.corrected && (d.imported ? d.reason : `Corrected by HR: ${d.reason}`),
     d.status === 'incomplete' && 'No punch-out (unpaid until fixed)',
     d.leave?.reason,
   ].filter(Boolean).join(' · ');

@@ -169,7 +169,7 @@ export default function TeamAttendance() {
                             style={empty ? { background: 'rgb(var(--surface-2))', color: 'rgb(var(--muted))' } : d.status === 'week_off' ? { background: 'rgb(var(--line) / 0.6)', color: 'rgb(var(--muted))' } : { background: s.color, color: '#fff' }}
                             aria-label={`${r.employee.full_name}, ${fmtDate(d.date)}: ${s.label || 'no record'}`} title={`${fmtDate(d.date)} · ${s.label || '—'}`}>
                             {d.status === 'not_joined' ? '' : s.short}
-                            {d.corrected && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-cobalt ring-2 ring-surface" />}
+                            {d.corrected && !d.imported && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-cobalt ring-2 ring-surface" />}
                           </button>
                         </td>
                       );

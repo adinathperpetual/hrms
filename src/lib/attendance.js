@@ -177,7 +177,8 @@ export function dayStatus({ date, employee, row, holidays, leaves, settings, tod
   const short = isShortSaturday(date, settings);
   const weight = short ? 0.5 : 1;
   const base = { date, row: row || null, hours, flagged: false, weight, short };
-  if (row?.override_status) return { ...base, status: row.override_status, corrected: true, reason: row.override_reason };
+  // imported: set by an Excel import (no person recorded), so no 'edited' dot is shown for it.
+  if (row?.override_status) return { ...base, status: row.override_status, corrected: true, imported: !row.override_by, reason: row.override_reason };
   if (employee.joining_date && date < employee.joining_date) return { ...base, status: date > today ? 'upcoming' : 'not_joined', weight: 1 };
   // Worked on a holiday or week off: the day stays paid as usual, and is flagged so HR or the
   // manager can decide Present / Half day / Absent. offDayStatus is what the hours alone would give.

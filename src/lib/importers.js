@@ -174,10 +174,10 @@ export function parseAttendance(rows, employees) {
         data.leave = { employee_id: emp.id, from_date: date, to_date: date, half_day: st.startsWith('half'), paid: st.includes('paid_leave') && !st.includes('unpaid'), days: st.startsWith('half') ? 0.5 : 1, reason: remarks || 'Imported', status: 'approved' };
         if (st.startsWith('half') && (tin || tout)) data.attendance = { employee_id: emp.id, work_date: date, in_time: tin ? ts(tin) : null, out_time: tout ? ts(tout) : null };
       } else if (tin) {
-        data.attendance = { employee_id: emp.id, work_date: date, in_time: ts(tin), out_time: tout ? ts(tout) : null, override_status: st === 'present' || st === 'half_day' ? (status ? st : null) : st, override_reason: status ? `Imported${remarks ? ': ' + remarks : ''}` : null };
+        data.attendance = { employee_id: emp.id, work_date: date, in_time: ts(tin), out_time: tout ? ts(tout) : null, override_status: st === 'present' || st === 'half_day' ? (status ? st : null) : st, override_reason: status ? `Imported${remarks ? ': ' + remarks : ''}` : null, override_by: null };
       } else {
         // No punch-in: keep a punch-out time if one is given (e.g. "forgot to punch in").
-        data.attendance = { employee_id: emp.id, work_date: date, in_time: null, out_time: tout ? ts(tout) : null, override_status: st, override_reason: `Imported${remarks ? ': ' + remarks : ''}` };
+        data.attendance = { employee_id: emp.id, work_date: date, in_time: null, out_time: tout ? ts(tout) : null, override_status: st, override_reason: `Imported${remarks ? ': ' + remarks : ''}`, override_by: null };
       }
     }
     return { line: i + 2, data, errors };
